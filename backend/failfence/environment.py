@@ -37,14 +37,14 @@ def docker(*args: str, env: dict[str, str] | None = None, timeout: float = 120) 
     return result.stdout.strip()
 
 
-def require_local_engine() -> None:
-    """Refuse to inject faults through a remote Docker engine."""
+def require_local_engine() -> str:
+    """Return the engine version, refusing to inject faults through a remote engine."""
     endpoint = os.environ.get("DOCKER_HOST") or docker(
         "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"
     )
     if not endpoint.startswith(LOCAL_ENDPOINTS):
         raise TargetEnvironmentError(f"refusing to use non-local Docker endpoint {endpoint!r}")
-    docker("version", "--format", "{{.Server.Version}}")
+    return docker("version", "--format", "{{.Server.Version}}")
 
 
 def build_images(compose_file: Path) -> None:
@@ -93,13 +93,21 @@ class TargetStack:
         assert_in_scope(matches[0], self.project)
         return matches[0]
 
+    def images(self) -> dict[str, str]:
+        return {
+            details["Config"]["Labels"]["com.docker.compose.service"]: details["Image"]
+            for details in self._inspect_all()
+        }
+
     def _inspect_all(self) -> list[dict[str, Any]]:
         # Containers do not change during a trial, so one inspection is enough.
-        if self._containers is None:
-            label = f"label=com.docker.compose.project={self.project}"
-            ids = docker("ps", "--quiet", "--filter", label).split()
-            self._containers = json.loads(docker("inspect", *ids)) if ids else []
-        return self._containers
+        if self._containers is not None:
+            return self._containers
+        label = f"label=com.docker.compose.project={self.project}"
+        ids = docker("ps", "--quiet", "--filter", label).split()
+        containers: list[dict[str, Any]] = json.loads(docker("inspect", *ids)) if ids else []
+        self._containers = containers
+        return containers
 
 
 def assert_in_scope(container: dict[str, Any], project: str) -> None:

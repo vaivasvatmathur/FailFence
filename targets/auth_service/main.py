@@ -6,10 +6,14 @@ from pydantic import BaseModel
 app = FastAPI(title="auth-service")
 
 # Local demo fixtures, not real credentials.
-TOKENS: dict[str, str] = {"demo-token-alice": "alice", "demo-token-bob": "bob"}
+TOKENS: dict[str, str] = {
+    "demo-token-alice": "alice",
+    "demo-token-bob": "bob",
+    "demo-token-dana": "dana",
+}
 
 
-class IntrospectionRequest(BaseModel):
+class TokenRequest(BaseModel):
     token: str
 
 
@@ -24,6 +28,12 @@ def healthz() -> dict[str, str]:
 
 
 @app.post("/introspect")
-def introspect(request: IntrospectionRequest) -> IntrospectionResponse:
+def introspect(request: TokenRequest) -> IntrospectionResponse:
     subject = TOKENS.get(request.token)
     return IntrospectionResponse(active=subject is not None, sub=subject)
+
+
+@app.post("/revoke")
+def revoke(request: TokenRequest) -> dict[str, bool]:
+    TOKENS.pop(request.token, None)
+    return {"revoked": True}

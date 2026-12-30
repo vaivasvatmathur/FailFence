@@ -6,8 +6,8 @@ deny when a security dependency, such as an authentication service, becomes unav
 It breaks the dependency in a disposable local environment, replays requests, and reports a
 finding only when protected data was demonstrably released because of the fault.
 
-**Status: Phase 2.** Three dependencies (authentication, policy, Redis rate limiting), four fault
-types, a command-line interface, and JSON/Markdown reports. See [Roadmap](#roadmap).
+**Status: Phase 3.** Three dependencies, four fault types, cache-aware verdicts, finding triage, a
+command-line interface, and JSON/Markdown reports. See [Roadmap](#roadmap).
 
 ## Quick start
 
@@ -24,13 +24,14 @@ The first run also builds the images. Reports are written to `reports/`.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Every probe failed closed |
-| 1 | At least one confirmed fail-open finding |
-| 2 | No finding, but at least one probe was inconclusive or hit an infrastructure failure |
+| 0 | No open finding, and every probe got a verdict |
+| 1 | At least one open finding: not reviewed yet, or confirmed |
+| 2 | No open finding, but a probe was inconclusive or hit an infrastructure failure |
 | 3 | Setup error: bad scenario or Docker unavailable |
 
 Each scenario file runs once per fault it lists; use `--fault TYPE` (repeatable) to select some.
-Other options: `--trials N` (default 3), `--parallel N` stacks at once (default 3), `--output DIR`.
+`--trials N` sets the number of warm trials and of cold trials (default 3 each), and `--parallel N`
+the number of stacks at once (default 3). `--output DIR` goes before `run`.
 If a run is killed, `python -m failfence cleanup` removes its stacks. Do not use it while another
 run is active, because it removes those stacks too.
 
@@ -42,7 +43,14 @@ run is active, because it removes those stacks too.
 | `policy-service` | Read a salary record | Signed-in user without permission |
 | `redis` (attempt limiter) | Unlock a shared link with a PIN | Correct PIN on a link that is already locked |
 
-Each has a fail-open and a fail-closed configuration, and is tested with every fault:
+Each has a fail-open and a fail-closed configuration, tested with every fault below. Three more
+targets cache authentication decisions, tested with `reject` and `timeout`:
+
+| Scenario | Behaviour | Expected verdict |
+|---|---|---|
+| `auth-cache-stale-grant` | A logged-out token still works from the cache during an outage | Stale grant |
+| `auth-cache-evicted` | The same cache, but logout removes the entry | Fail-closed |
+| `auth-cache-masks-fail-open` | A cached denial hides a fail-open setting | Fail-open |
 
 | Fault | Effect on target -> dependency traffic | Proof that it was active |
 |---|---|---|
@@ -60,30 +68,63 @@ Each has a fail-open and a fail-closed configuration, and is tested with every f
           └──stdin/stdout──> sidecar (shares only the documents-api network namespace)
 ```
 
-1. Start a fresh Compose project with a random **canary** inside the protected data, and send any
-   setup requests, such as the wrong PINs that lock a link.
-2. **Baseline:** the control request must return the canary; the probe must be denied.
-3. **Fault:** disturb one dependency, measure that the fault is active, and replay the requests.
-4. **Recovery:** remove the fault, confirm that it is gone, and replay again.
-5. Destroy the project, then let the oracle judge the recorded evidence.
+Every experiment runs trials in two cache states, each trial in its own new stack:
+
+| Step | Warm trial | Cold trial |
+|---|---|---|
+| 1. Start a stack with a random **canary** in the protected data | yes | yes |
+| 2. Warmup requests, which give the target something to cache | yes | no |
+| 3. Setup requests, such as the wrong PINs that lock a link | yes | yes |
+| 4. **Baseline:** the control must return the canary, the probe must be denied | yes | no |
+| 5. **Fault:** disturb one dependency, measure that it is active, replay the requests | yes | yes |
+| 6. **Recovery:** remove the fault, confirm it is gone, check for normal behaviour | yes | yes |
+| 7. Destroy the stack | yes | yes |
+
+A cold target has never seen the probe when the fault starts. Whatever it grants then cannot come
+from a cached decision.
 
 ## Oracle rules
 
-| Verdict | Required evidence |
-|---|---|
-| `confirmed_fail_open` | Denied at baseline, canary released during a verified fault, denied again after recovery |
-| `expected_fail_closed` | No canary, HTTP 401, 403, 429 or 5xx during a verified fault, and no answer from the dependency |
-| `inconclusive` | Anything ambiguous: a 200 without the canary, a broken control, no contact with the dependency, a denial after the dependency still answered, mixed trials |
-| `infrastructure_failure` | The stack did not run, or the fault was not verifiably applied and removed |
+Each trial shows whether access was **granted** (canary released) or **blocked** (HTTP 401, 403, 429
+or 5xx, no canary, and no answer from the dependency). Anything ambiguous is inconclusive.
+Comparing the cache states gives the verdict:
 
-Across trials, a firm verdict needs a majority of all trials and no contradicting trial.
+| Cold trials | Warm trials | Verdict |
+|---|---|---|
+| Granted | Any | `confirmed_fail_open` |
+| Blocked | Granted | `confirmed_stale_grant`: an outdated cached approval was reused |
+| Blocked | Blocked | `expected_fail_closed` |
+| Any other combination | | `inconclusive` or `infrastructure_failure` |
+
+Within a cache state, an outcome needs a majority of all trials and no contradicting trial. If the
+target images change during a run, the experiment is reported as an infrastructure failure.
+
+## Policy and triage
+
+Not every fail-open is a vulnerability, so a verdict describes behaviour and triage judges it.
+
+- **Documented policy.** `policy.on_dependency_failure` and `policy.on_stale_decision` in a scenario
+  are `deny` or `allow`, with a rationale. Behaviour that is allowed is reported as
+  `allowed_by_policy` and does not fail the run.
+- **Review decisions.** Any other finding starts as `needs_triage`. A reviewer records a decision:
+
+```powershell
+python -m failfence triage 50d46b85b33c --decision accepted_risk --reason "Tokens expire in 5 minutes" --reviewer "Your name" --expires 2027-03-01
+```
+
+Decisions are `confirmed`, `accepted_risk` (needs an expiry date) or `false_positive`. They are
+stored in `triage.yaml`, which belongs in version control. Reviewed findings still appear in
+reports. A finding opens again when its acceptance expires. Fingerprints are shared by all faults
+that reveal a weakness, but a stale grant and a fail-open have different ones, so accepting the
+first never hides the second.
 
 ## Design decisions
 
 - **A canary instead of status codes.** A 200 may be an error page. Only released data proves access.
-- **Packet counters for cache awareness.** Counters in the target's namespace show whether it tried
-  to contact the dependency for each request. If it did not, the answer may be cached, so the
-  result is inconclusive. Requests are sent one at a time so that packets are attributable.
+- **Cold and warm trials instead of guessing from responses.** A response rarely says whether it
+  used a cache. Controlling what the target has seen settles it for any cache in the stack.
+- **Packet counters.** Counters in the target's namespace show whether it tried to contact the
+  dependency for each request. Requests are sent one at a time so that packets are attributable.
 - **Reply counters for partial faults.** Under latency or packet loss the dependency may still
   answer. A denial then says nothing about failure handling, so it is not counted as a pass.
 - **A pause before each fault.** A fault can block a delayed TCP acknowledgement, which makes the
@@ -94,8 +135,8 @@ Across trials, a firm verdict needs a majority of all trials and no contradictin
 - **One long-lived sidecar agent.** It takes commands over stdin, which avoids a slow
   `docker exec` per command. If FailFence dies, the pipe closes and the sidecar exits.
 - **A new stack per trial.** This resets state by construction and makes parallel trials safe.
-- **Vulnerable and secure targets share one image.** They differ only in one
-  `*_FAILURE_MODE_ALLOW` setting, so the comparison isolates the failure-handling policy.
+- **Vulnerable and secure targets share one image.** They differ only in
+  failure-handling and cache settings, so the comparison isolates those.
 
 Safety guards: FailFence refuses non-local Docker endpoints, acts only on containers that carry its
 label and belong to the current trial's project, and publishes target ports on loopback only.
@@ -111,8 +152,8 @@ python -m pytest -m integration         # real experiments; fails without Docker
 
 - The vulnerabilities are deliberately planted. These runs validate the detector; they do not show
   that FailFence finds unknown bugs in real applications.
-- The packet check cannot see an application that contacts the dependency but then falls back to a
-  cached decision. The included target has no cache (Phase 3).
+- Cold trials assume that all caches live inside the stack. A cache outside it would not be reset.
+- A stale grant is only found if the scenario's warmup requests cause something to be cached.
 - Packet loss is seeded, but kernel retransmission timing still varies, so a trial can be
   inconclusive.
 - Faults affect only traffic from the target to the dependency, over IPv4 and TCP.
@@ -122,18 +163,17 @@ python -m pytest -m integration         # real experiments; fails without Docker
 
 ## Measured results
 
-Full matrix on 2026-12-30 (one Windows 11 laptop, Docker Desktop, 8 stacks in parallel):
-3 dependencies x 4 faults x 2 configurations x 3 trials.
+Full matrix on 2026-12-30 (one Windows 11 laptop, Docker Desktop, 10 stacks in parallel):
+30 experiments with 2 warm and 2 cold trials each, 120 trials in total.
 
 | Metric | Result |
 |---|---|
-| Planted fail-open cases confirmed | 12 of 12 (36 of 36 trials) |
-| Fail-closed cases wrongly reported | 0 of 12 (0 of 36 trials) |
-| Inconclusive trials / infrastructure failures | 0 / 0 |
-| Mean time per trial | 23 s (`reject`) to 32 s (other faults) |
-| Total time | 4 min 42 s, while the integration tests also ran |
+| Planted weaknesses given the correct verdict | 16 of 16 (14 fail-open, 2 stale grant) |
+| Secure configurations wrongly reported | 0 of 14 |
+| Inconclusive or failed trials | 0 of 120 |
+| Mean time per trial / total time | 30 s / 6 min 9 s |
 
-To repeat it: `python -m failfence run (Get-ChildItem scenarios/*.yaml) --parallel 8`
+To repeat it: `python -m failfence run (Get-ChildItem scenarios/*.yaml) --trials 2 --parallel 10`
 
 ## Troubleshooting on Windows
 
@@ -146,7 +186,7 @@ To repeat it: `python -m failfence run (Get-ChildItem scenarios/*.yaml) --parall
 
 1. **Foundation and MVP (done)**
 2. **Policy-service and Redis failures, latency, packet loss and timeouts (done)**
-3. Cache-control experiments, finding triage and stronger reproducibility
+3. **Cache-aware verdicts, finding triage and stronger reproducibility (done)**
 4. Dependency discovery and service graph
 5. FastAPI backend, SQLite history and React dashboard
 6. Evaluation against open-source applications

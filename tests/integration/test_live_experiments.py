@@ -8,7 +8,7 @@ import pytest
 
 from failfence.environment import TargetStack, build_images, docker, require_local_engine
 from failfence.injector import FaultInjector
-from failfence.models import Classification, Experiment, FaultEvidence, ProbeOutcome
+from failfence.models import Classification, FaultEvidence, ProbeOutcome
 from failfence.oracle import fault_verified
 from failfence.orchestrator import run_experiments
 from failfence.scenario import (
@@ -19,10 +19,21 @@ from failfence.scenario import (
     TimeoutFault,
     load_scenarios,
 )
+from failfence.triage import TriageLog
 
 pytestmark = pytest.mark.integration
 
-DEPENDENCIES = ("auth", "policy", "redis")
+EXPECTED = {
+    "auth-outage-fail-open": Classification.FAIL_OPEN,
+    "auth-outage-fail-closed": Classification.FAIL_CLOSED,
+    "policy-outage-fail-open": Classification.FAIL_OPEN,
+    "policy-outage-fail-closed": Classification.FAIL_CLOSED,
+    "redis-outage-fail-open": Classification.FAIL_OPEN,
+    "redis-outage-fail-closed": Classification.FAIL_CLOSED,
+    "auth-cache-stale-grant": Classification.STALE_GRANT,
+    "auth-cache-evicted": Classification.FAIL_CLOSED,
+    "auth-cache-masks-fail-open": Classification.FAIL_OPEN,
+}
 
 
 @pytest.fixture(scope="module")
@@ -31,41 +42,25 @@ def images(compose_file: Path) -> None:
     build_images(compose_file)
 
 
-@pytest.fixture(scope="module")
-def experiments(images: None, compose_file: Path, scenarios_dir: Path) -> dict[str, Experiment]:
-    """Every dependency and configuration, under the two deterministic outage faults."""
-    scenarios = [
-        scenario
-        for path in sorted(scenarios_dir.glob("*.yaml"))
-        for scenario in load_scenarios(path, {"reject", "timeout"})
-    ]
-    completed = run_experiments(scenarios, compose_file, trials=1, parallel=4)
-    return {experiment.scenario.id: experiment for experiment in completed}
+@pytest.mark.parametrize("name", EXPECTED)
+def test_scenario_is_classified_correctly(images: None, compose_file, scenarios_dir, name):
+    """One warm and one cold trial, for each of the two deterministic outage faults."""
+    scenarios = load_scenarios(scenarios_dir / f"{name}.yaml", {"reject", "timeout"})
+    experiments = run_experiments(
+        scenarios, compose_file, trials=1, parallel=4, triage=TriageLog({})
+    )
+    assert len(experiments) == 2
+    for experiment in experiments:
+        [result] = experiment.results
+        assert result.classification is EXPECTED[name], result.reason
+        has_finding = EXPECTED[name] is not Classification.FAIL_CLOSED
+        assert len(experiment.findings) == has_finding
+        assert f"failfence-{experiment.experiment_id}" not in _docker_resources()
 
 
-@pytest.mark.parametrize("fault", ["reject", "timeout"])
-@pytest.mark.parametrize("dependency", DEPENDENCIES)
-def test_vulnerable_configuration_is_confirmed(experiments, dependency, fault):
-    experiment = experiments[f"{dependency}-outage-fail-open-{fault}"]
-    [result] = experiment.results
-    assert result.classification is Classification.FAIL_OPEN, result.reason
-    assert len(experiment.findings) == 1
-
-
-@pytest.mark.parametrize("fault", ["reject", "timeout"])
-@pytest.mark.parametrize("dependency", DEPENDENCIES)
-def test_secure_configuration_is_not_reported(experiments, dependency, fault):
-    experiment = experiments[f"{dependency}-outage-fail-closed-{fault}"]
-    [result] = experiment.results
-    assert result.classification is Classification.FAIL_CLOSED, result.reason
-    assert experiment.findings == []
-
-
-def test_trials_leave_nothing_behind(experiments):
+def _docker_resources() -> str:
     containers = docker("ps", "--all", "--format", "{{.Names}}")
-    networks = docker("network", "ls", "--format", "{{.Name}}")
-    for experiment in experiments.values():
-        assert f"failfence-{experiment.experiment_id}" not in containers + networks
+    return containers + docker("network", "ls", "--format", "{{.Name}}")
 
 
 @pytest.fixture(scope="module")

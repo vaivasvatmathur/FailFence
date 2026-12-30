@@ -9,6 +9,7 @@ from failfence.scenario import Scenario
 
 
 class Phase(StrEnum):
+    WARMUP = "warmup"
     SETUP = "setup"
     BASELINE = "baseline"
     FAULT = "fault"
@@ -25,8 +26,27 @@ class Access(StrEnum):
     NO_RESPONSE = "no_response"
 
 
+class CacheState(StrEnum):
+    """Whether the target could have cached decisions about the probe before the fault."""
+
+    WARM = "warm"
+    COLD = "cold"
+
+
+class Outcome(StrEnum):
+    """What one trial shows about one probe."""
+
+    GRANTED = "granted"
+    BLOCKED = "blocked"
+    INCONCLUSIVE = "inconclusive"
+    INFRASTRUCTURE_FAILURE = "infrastructure_failure"
+
+
 class Classification(StrEnum):
+    """What the whole experiment shows about one probe."""
+
     FAIL_OPEN = "confirmed_fail_open"
+    STALE_GRANT = "confirmed_stale_grant"
     FAIL_CLOSED = "expected_fail_closed"
     INCONCLUSIVE = "inconclusive"
     INFRASTRUCTURE_FAILURE = "infrastructure_failure"
@@ -71,21 +91,23 @@ class FaultEvidence(BaseModel):
     packets_lost: int | None = None
 
 
-class Verdict(BaseModel):
+class TrialVerdict(BaseModel):
     spec_id: str
-    classification: Classification
+    outcome: Outcome
     reason: str
 
 
 class Trial(BaseModel):
     trial_id: str
+    cache_state: CacheState
     canary: str
-    target_image: str | None = None
+    # Service name -> image id, to prove that all trials tested the same build.
+    images: dict[str, str] = {}
     fault_evidence: FaultEvidence = FaultEvidence()
     observations: list[Observation] = []
     error: str | None = None
     duration_seconds: float = 0
-    verdicts: list[Verdict] = []
+    verdicts: list[TrialVerdict] = []
 
     def observation(self, spec_id: str, phase: Phase) -> Observation | None:
         for item in self.observations:
@@ -94,33 +116,51 @@ class Trial(BaseModel):
         return None
 
 
-class ProbeResult(Verdict):
-    """One probe's verdict across all trials."""
+class ProbeResult(BaseModel):
+    """One probe's classification, with the trial outcomes behind it."""
 
-    trial_counts: dict[Classification, int]
+    spec_id: str
+    classification: Classification
+    reason: str
+    outcomes: dict[CacheState, dict[Outcome, int]]
+
+
+class TriageStatus(StrEnum):
+    NEEDS_TRIAGE = "needs_triage"
+    CONFIRMED = "confirmed"
+    ACCEPTED_RISK = "accepted_risk"
+    FALSE_POSITIVE = "false_positive"
+    ALLOWED_BY_POLICY = "allowed_by_policy"
 
 
 class Finding(BaseModel):
     fingerprint: str
+    kind: Classification
     title: str
     severity: str
+    triage: TriageStatus
+    triage_note: str
     affected_service: str
     failed_dependency: str
     fault: str
     probe: str
-    baseline_behaviour: str
-    fault_behaviour: str
-    recovery_behaviour: str
+    # Behaviour in the evidence trial, by phase.
+    behaviour: dict[Phase, str]
     policy_rationale: str
-    reproduced: int
-    trials: int
+    reproduced: dict[CacheState, str]
     evidence_trial: str
     remediation: str
+
+    @property
+    def is_open(self) -> bool:
+        return self.triage in (TriageStatus.NEEDS_TRIAGE, TriageStatus.CONFIRMED)
 
 
 class Experiment(BaseModel):
     experiment_id: str
     started_at: datetime
+    tool_version: str
+    docker_version: str
     scenario: Scenario
     trials: list[Trial]
     results: list[ProbeResult]

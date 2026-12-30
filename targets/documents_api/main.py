@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 
 import config
-from auth import require_user
+from auth import logout, require_user
 from policy import require_permission
 from rate_limit import limit_attempts
 
@@ -35,6 +35,9 @@ class UnlockRequest(BaseModel):
 @app.get("/healthz")
 def healthz() -> dict[str, str]:
     return {"status": "ok"}
+
+
+app.post("/logout")(logout)
 
 
 @app.get("/documents/{document_id}")

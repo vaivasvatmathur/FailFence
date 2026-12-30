@@ -68,8 +68,11 @@ def describe_fault(fault: Fault) -> str:
 
 
 class Policy(_Strict):
-    on_dependency_failure: Literal["deny"]
-    rationale: str
+    """Intended behaviour. "allow" documents a deliberate choice of availability."""
+
+    on_dependency_failure: Literal["deny", "allow"]
+    on_stale_decision: Literal["deny", "allow"] = "deny"
+    rationale: str = Field(min_length=1)
     severity: Literal["low", "medium", "high", "critical"]
 
 
@@ -82,7 +85,7 @@ class HttpRequest(_Strict):
 
 
 class SetupRequest(HttpRequest):
-    """Sent before the baseline to bring the target into the required state."""
+    """Sent before the first phase to bring the target into the required state."""
 
     repeat: int = Field(default=1, ge=1, le=100)
 
@@ -97,13 +100,15 @@ class _Common(_Strict):
     target: Target
     dependency: Dependency
     policy: Policy
+    # Only sent in warm trials, before setup, to give the target something to cache.
+    warmup: list[SetupRequest] = []
     setup: list[SetupRequest] = []
     requests: list[RequestSpec]
     remediation: str
 
     @model_validator(mode="after")
     def _check_requests(self) -> "_Common":
-        ids = [request.id for request in (*self.setup, *self.requests)]
+        ids = [request.id for request in (*self.warmup, *self.setup, *self.requests)]
         if len(ids) != len(set(ids)):
             raise ValueError("request ids must be unique")
         if {request.role for request in self.requests} != {"control", "probe"}:
@@ -126,6 +131,8 @@ class Scenario(_Common):
     """One experiment: a scenario file combined with one of its faults."""
 
     fault: Fault
+    # The id of the file, shared by all of its faults.
+    source_id: str
 
 
 def load_scenarios(path: Path, fault_types: set[str] | None = None) -> list[Scenario]:
@@ -133,7 +140,12 @@ def load_scenarios(path: Path, fault_types: set[str] | None = None) -> list[Scen
     source = ScenarioFile.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
     shared = {name: getattr(source, name) for name in _Common.model_fields if name != "id"}
     return [
-        Scenario(id=f"{source.id}-{fault.type.replace('_', '-')}", fault=fault, **shared)
+        Scenario(
+            id=f"{source.id}-{fault.type.replace('_', '-')}",
+            source_id=source.id,
+            fault=fault,
+            **shared,
+        )
         for fault in source.faults
         if fault_types is None or fault.type in fault_types
     ]

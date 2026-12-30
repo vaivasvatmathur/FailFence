@@ -25,12 +25,11 @@ def raw(scenarios_dir: Path) -> dict:
 
 def test_all_shipped_scenarios_load(scenarios_dir):
     paths = list(scenarios_dir.glob("*.yaml"))
-    assert len(paths) == 6
+    assert len(paths) == 9
     for path in paths:
         scenarios = load_scenarios(path)
-        assert [s.id for s in scenarios] == [
-            f"{path.stem}-{fault}" for fault in ("reject", "timeout", "latency", "packet-loss")
-        ]
+        assert {s.source_id for s in scenarios} == {path.stem}
+        assert [s.id for s in scenarios[:2]] == [f"{path.stem}-reject", f"{path.stem}-timeout"]
 
 
 def test_faults_can_be_filtered(scenarios_dir):

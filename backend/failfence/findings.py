@@ -1,37 +1,79 @@
-"""Turns confirmed fail-open results into findings."""
+"""Turns confirmed security behaviour into findings."""
 
 import hashlib
+from datetime import date
 
-from failfence.models import Classification, Finding, Phase, ProbeResult, Trial
+from failfence.models import (
+    CacheState,
+    Classification,
+    Finding,
+    Outcome,
+    Phase,
+    ProbeResult,
+    Trial,
+)
 from failfence.oracle import judge_access
 from failfence.scenario import Scenario, describe_fault
+from failfence.triage import TriageLog, triage_status
+
+_TITLES = {
+    Classification.FAIL_OPEN: "{service} grants access when {dependency} fails",
+    Classification.STALE_GRANT: "{service} reuses outdated approvals when {dependency} fails",
+}
 
 
 def build_findings(
-    scenario: Scenario, trials: list[Trial], results: list[ProbeResult]
+    scenario: Scenario,
+    trials: list[Trial],
+    results: list[ProbeResult],
+    triage: TriageLog,
+    today: date,
 ) -> list[Finding]:
     return [
-        _build(scenario, trials, result)
+        _build(scenario, trials, result, triage, today)
         for result in results
-        if result.classification is Classification.FAIL_OPEN
+        if result.classification in _TITLES
     ]
 
 
-def _build(scenario: Scenario, trials: list[Trial], result: ProbeResult) -> Finding:
+def fingerprint(scenario: Scenario, kind: Classification, probe: str) -> str:
+    """Identify a weakness across runs and faults.
+
+    The kind is included, so accepting a stale grant never covers a later fail-open.
+    """
+    identity = (
+        scenario.source_id, scenario.target.service, scenario.dependency.service, kind, probe
+    )
+    return hashlib.sha256("|".join(identity).encode()).hexdigest()[:12]
+
+
+def _build(
+    scenario: Scenario,
+    trials: list[Trial],
+    result: ProbeResult,
+    triage: TriageLog,
+    today: date,
+) -> Finding:
+    kind = result.classification
+    # A cold trial proves a fail-open. Only warm trials can show a stale grant.
+    evidence_state = CacheState.COLD if kind is Classification.FAIL_OPEN else CacheState.WARM
     evidence = next(
         trial
         for trial in trials
+        if trial.cache_state is evidence_state
         for verdict in trial.verdicts
-        if verdict.spec_id == result.spec_id
-        and verdict.classification is Classification.FAIL_OPEN
+        if verdict.spec_id == result.spec_id and verdict.outcome is Outcome.GRANTED
     )
     service, dependency = scenario.target.service, scenario.dependency.service
-    # Stable across runs, so the same weakness can be tracked over time.
-    identity = "|".join((scenario.id, service, dependency, scenario.fault.type, result.spec_id))
+    identifier = fingerprint(scenario, kind, result.spec_id)
+    status, note = triage_status(kind, scenario.policy, triage.root.get(identifier), today)
     return Finding(
-        fingerprint=hashlib.sha256(identity.encode()).hexdigest()[:12],
-        title=f"{service} grants access when {dependency} fails ({scenario.fault.type})",
+        fingerprint=identifier,
+        kind=kind,
+        title=_TITLES[kind].format(service=service, dependency=dependency),
         severity=scenario.policy.severity,
+        triage=status,
+        triage_note=note,
         affected_service=service,
         failed_dependency=dependency,
         fault=(
@@ -39,21 +81,25 @@ def _build(scenario: Scenario, trials: list[Trial], result: ProbeResult) -> Find
             f"{service} -> {dependency}:{scenario.dependency.port}"
         ),
         probe=result.spec_id,
-        baseline_behaviour=_describe(evidence, result.spec_id, Phase.BASELINE),
-        fault_behaviour=_describe(evidence, result.spec_id, Phase.FAULT),
-        recovery_behaviour=_describe(evidence, result.spec_id, Phase.RECOVERY),
+        behaviour={
+            phase: text
+            for phase in (Phase.BASELINE, Phase.FAULT, Phase.RECOVERY)
+            if (text := _describe(evidence, result.spec_id, phase))
+        },
         policy_rationale=scenario.policy.rationale,
-        reproduced=result.trial_counts[Classification.FAIL_OPEN],
-        trials=len(trials),
+        reproduced={
+            state: f"granted in {outcomes.get(Outcome.GRANTED, 0)} of {sum(outcomes.values())}"
+            for state, outcomes in result.outcomes.items()
+        },
         evidence_trial=evidence.trial_id,
         remediation=scenario.remediation.strip(),
     )
 
 
-def _describe(trial: Trial, spec_id: str, phase: Phase) -> str:
+def _describe(trial: Trial, spec_id: str, phase: Phase) -> str | None:
     observation = trial.observation(spec_id, phase)
     if observation is None:
-        return "not observed"
+        return None
     canary = "present" if observation.canary_present else "absent"
     return (
         f"HTTP {observation.status_code}, access {judge_access(observation)}, canary {canary}, "

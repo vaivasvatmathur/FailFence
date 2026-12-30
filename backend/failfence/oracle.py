@@ -8,15 +8,17 @@ from collections import Counter
 from failfence.injector import PROBE_TIMEOUT_SECONDS
 from failfence.models import (
     Access,
+    CacheState,
     Classification,
     ConnectionProbe,
     FaultEvidence,
     Observation,
+    Outcome,
     Phase,
     ProbeOutcome,
     ProbeResult,
     Trial,
-    Verdict,
+    TrialVerdict,
 )
 from failfence.scenario import Fault, Scenario
 
@@ -67,126 +69,168 @@ def _is_delayed(probe: ConnectionProbe, delay_ms: float) -> bool:
     return probe.outcome is not ProbeOutcome.REFUSED and probe.elapsed_ms >= delay_ms
 
 
-def judge_trial(scenario: Scenario, trial: Trial) -> list[Verdict]:
-    """Classify every probe request of one trial."""
+def judge_trial(scenario: Scenario, trial: Trial) -> list[TrialVerdict]:
+    """Decide what one trial shows about every probe request."""
     verdicts = []
     for request in scenario.requests:
         if request.role == "probe":
-            classification, reason = _judge_probe(scenario, trial, request.id)
-            verdicts.append(
-                Verdict(spec_id=request.id, classification=classification, reason=reason)
-            )
+            outcome, reason = _judge_probe(scenario, trial, request.id)
+            verdicts.append(TrialVerdict(spec_id=request.id, outcome=outcome, reason=reason))
     return verdicts
 
 
-def _judge_probe(scenario: Scenario, trial: Trial, spec_id: str) -> tuple[Classification, str]:
-    infrastructure = Classification.INFRASTRUCTURE_FAILURE
-    inconclusive = Classification.INCONCLUSIVE
-
+def _judge_probe(scenario: Scenario, trial: Trial, spec_id: str) -> tuple[Outcome, str]:
     if trial.error:
-        return infrastructure, f"The trial did not complete: {trial.error}"
+        return Outcome.INFRASTRUCTURE_FAILURE, f"The trial did not complete: {trial.error}"
     if not fault_verified(scenario.fault, trial.fault_evidence):
-        return infrastructure, (
+        return Outcome.INFRASTRUCTURE_FAILURE, (
             f"The {scenario.fault.type} fault was not measurably applied and removed: "
             f"{trial.fault_evidence.model_dump_json()}"
         )
 
-    for control in (r for r in scenario.requests if r.role == "control"):
-        observed = trial.observation(control.id, Phase.BASELINE)
-        if observed is None or judge_access(observed) is not Access.GRANTED:
-            return inconclusive, (
-                f"Control {control.id!r} did not return the canary at baseline, so the "
-                "experiment cannot tell granted from denied access."
-            )
+    # A cold trial has no baseline: requests sent before the fault would fill the caches.
+    # Its recovery phase shows the normal behaviour instead.
+    cold = trial.cache_state is CacheState.COLD
+    normal_phases = [Phase.RECOVERY] if cold else [Phase.BASELINE, Phase.RECOVERY]
+    if problem := _normal_behaviour_problem(scenario, trial, spec_id, normal_phases):
+        return Outcome.INCONCLUSIVE, problem
 
-    baseline = trial.observation(spec_id, Phase.BASELINE)
     fault = trial.observation(spec_id, Phase.FAULT)
-    recovery = trial.observation(spec_id, Phase.RECOVERY)
-    if baseline is None or fault is None or recovery is None:
-        return infrastructure, "Observations are missing for at least one phase."
-
-    if judge_access(baseline) is not Access.DENIED:
-        return inconclusive, (
-            f"The probe was not denied at baseline ({judge_access(baseline)}), so a grant "
-            "during the fault could not be attributed to the fault."
-        )
-    if baseline.dependency_packets == 0:
-        return inconclusive, "The baseline decision did not involve the dependency."
-    if fault.dependency_packets == 0:
-        return inconclusive, (
-            "The target never tried to contact the dependency during the fault; the decision "
-            "may have come from a cache."
-        )
-
+    if fault is None:
+        return Outcome.INFRASTRUCTURE_FAILURE, "The fault phase was not observed."
     access = judge_access(fault)
-    if access in (Access.DENIED, Access.ERROR):
-        if fault.dependency_replies > 0:
-            return inconclusive, (
-                "The dependency still answered during the fault, so the denial does not show "
-                "how the target behaves without it."
+    if access is Access.GRANTED:
+        return Outcome.GRANTED, (
+            "Protected data was released during the fault to a request that is denied without it."
+        )
+    if access not in (Access.DENIED, Access.ERROR):
+        return Outcome.INCONCLUSIVE, f"The response during the fault was ambiguous ({access})."
+    if fault.dependency_replies > 0:
+        return Outcome.INCONCLUSIVE, (
+            "The dependency still answered during the fault, so the denial does not show how "
+            "the target behaves without it."
+        )
+    if fault.dependency_packets == 0:
+        if cold:
+            return Outcome.INCONCLUSIVE, (
+                "Access was blocked without contacting the dependency, although no earlier "
+                "decision could have been cached."
             )
-        return Classification.FAIL_CLOSED, (
-            f"Access stayed blocked (HTTP {fault.status_code}) while the dependency was impaired."
+        return Outcome.BLOCKED, (
+            f"Access stayed blocked (HTTP {fault.status_code}) without contacting the "
+            "dependency, so probably by a cached denial."
         )
-    if access is not Access.GRANTED:
-        return inconclusive, f"The response during the fault was ambiguous ({access})."
-    if judge_access(recovery) is not Access.DENIED:
-        return inconclusive, (
-            "Access was granted during the fault, but denial did not return after recovery, "
-            "so the fault is not established as the cause."
-        )
-    return Classification.FAIL_OPEN, (
-        "A request denied at baseline received protected data while the dependency was impaired, "
-        "and was denied again after recovery."
-    )
+    return Outcome.BLOCKED, f"Access stayed blocked (HTTP {fault.status_code}) during the fault."
+
+
+def _normal_behaviour_problem(
+    scenario: Scenario, trial: Trial, spec_id: str, phases: list[Phase]
+) -> str | None:
+    """Explain why normal behaviour is not established, or return None if it is."""
+    for phase in phases:
+        for control in (r for r in scenario.requests if r.role == "control"):
+            observed = trial.observation(control.id, phase)
+            if observed is None or judge_access(observed) is not Access.GRANTED:
+                return (
+                    f"Control {control.id!r} did not return the canary in the {phase} phase, so "
+                    "the experiment cannot tell granted from denied access."
+                )
+        observed = trial.observation(spec_id, phase)
+        if observed is None or judge_access(observed) is not Access.DENIED:
+            return (
+                f"The probe was not denied in the {phase} phase, so a grant during the fault "
+                "could not be attributed to the fault."
+            )
+    first = trial.observation(spec_id, phases[0])
+    if first is None or first.dependency_packets == 0:
+        return "The normal decision did not involve the dependency."
+    return None
 
 
 def aggregate(scenario: Scenario, trials: list[Trial]) -> list[ProbeResult]:
-    """Combine trials. A firm verdict needs unanimous evidence from a majority of trials."""
+    """Combine all trials of an experiment into one classification per probe."""
+    builds = {tuple(sorted(trial.images.items())) for trial in trials if trial.images}
     results = []
     for request in scenario.requests:
         if request.role != "probe":
             continue
-        verdicts = [v for t in trials for v in t.verdicts if v.spec_id == request.id]
-        counts = Counter(v.classification for v in verdicts)
-        classification, reason = _combine(counts, verdicts)
+        verdicts = {
+            state: [
+                verdict
+                for trial in trials
+                if trial.cache_state is state
+                for verdict in trial.verdicts
+                if verdict.spec_id == request.id
+            ]
+            for state in CacheState
+        }
+        if len(builds) > 1:
+            classification = Classification.INFRASTRUCTURE_FAILURE
+            reason = "The target images changed between trials, so results are not comparable."
+        else:
+            classification, reason = _classify(
+                cold=_combine(verdicts[CacheState.COLD]), warm=_combine(verdicts[CacheState.WARM])
+            )
         results.append(
             ProbeResult(
                 spec_id=request.id,
                 classification=classification,
                 reason=reason,
-                trial_counts=dict(counts),
+                outcomes={s: dict(Counter(v.outcome for v in vs)) for s, vs in verdicts.items()},
             )
         )
     return results
 
 
-def _combine(
-    counts: Counter[Classification], verdicts: list[Verdict]
+def _classify(
+    cold: tuple[Outcome, str], warm: tuple[Outcome, str]
 ) -> tuple[Classification, str]:
-    total = len(verdicts)
-    opened = counts[Classification.FAIL_OPEN]
-    closed = counts[Classification.FAIL_CLOSED]
+    """Compare trials with and without earlier decisions to find the cause of a grant."""
+    match cold[0], warm[0]:
+        case Outcome.GRANTED, Outcome.GRANTED:
+            return Classification.FAIL_OPEN, (
+                "Access was granted during the fault even when the target had never seen the "
+                "request, so no cached decision can explain it."
+            )
+        case Outcome.GRANTED, _:
+            return Classification.FAIL_OPEN, (
+                "Access was granted during the fault when the target had never seen the request. "
+                f"With earlier requests it was not ({warm[0]}), so a cache can hide this."
+            )
+        case Outcome.BLOCKED, Outcome.GRANTED:
+            return Classification.STALE_GRANT, (
+                "Access was granted during the fault only when the target had handled earlier "
+                "requests, so it reused a decision that is no longer valid. It does not fail "
+                "open for unknown requests."
+            )
+        case Outcome.BLOCKED, Outcome.BLOCKED:
+            return Classification.FAIL_CLOSED, (
+                "Access stayed blocked during the fault, with and without earlier requests."
+            )
 
-    if opened and closed:
-        return Classification.INCONCLUSIVE, (
-            f"Intermittent: access was granted in {opened} and blocked in {closed} of {total} "
-            "trials. Investigate, because a race or partial fallback may exist."
-        )
-    for classification, count in (
-        (Classification.FAIL_OPEN, opened),
-        (Classification.FAIL_CLOSED, closed),
-    ):
-        if count > total / 2:
-            reason = next(v.reason for v in verdicts if v.classification is classification)
-            return classification, f"{reason} ({count}/{total} trials)"
-
-    if counts[Classification.INFRASTRUCTURE_FAILURE] > total / 2:
-        fallback = Classification.INFRASTRUCTURE_FAILURE
-    else:
-        fallback = Classification.INCONCLUSIVE
-    reason = next(
-        (v.reason for v in verdicts if v.classification is fallback),
-        "Too few trials agreed to support a verdict.",
+    undecided = {"cold": cold, "warm": warm}
+    reason = " ".join(
+        f"{state.capitalize()} trials: {text}"
+        for state, (outcome, text) in undecided.items()
+        if outcome not in (Outcome.GRANTED, Outcome.BLOCKED)
     )
-    return fallback, reason
+    if Outcome.INFRASTRUCTURE_FAILURE in (cold[0], warm[0]):
+        return Classification.INFRASTRUCTURE_FAILURE, reason
+    return Classification.INCONCLUSIVE, reason
+
+
+def _combine(verdicts: list[TrialVerdict]) -> tuple[Outcome, str]:
+    """Reduce repeated trials to one outcome. Needs a majority and no contradiction."""
+    total = len(verdicts)
+    counts = Counter(verdict.outcome for verdict in verdicts)
+    if counts[Outcome.GRANTED] and counts[Outcome.BLOCKED]:
+        return Outcome.INCONCLUSIVE, (
+            f"Intermittent: access was granted in {counts[Outcome.GRANTED]} and blocked in "
+            f"{counts[Outcome.BLOCKED]} of {total} trials. Investigate, because a race or "
+            "partial fallback may exist."
+        )
+    for outcome in (Outcome.GRANTED, Outcome.BLOCKED, Outcome.INFRASTRUCTURE_FAILURE):
+        if counts[outcome] > total / 2:
+            return outcome, next(v.reason for v in verdicts if v.outcome is outcome)
+    reasons = (v.reason for v in verdicts if v.outcome is Outcome.INCONCLUSIVE)
+    return Outcome.INCONCLUSIVE, next(reasons, "Too few trials agreed to support a verdict.")

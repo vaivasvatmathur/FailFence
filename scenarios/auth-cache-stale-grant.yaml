@@ -1,0 +1,59 @@
+id: auth-cache-stale-grant
+title: Documents API that keeps cached approvals after logout
+
+target:
+  service: documents-api
+  port: 8000
+  environment:
+    AUTH_CACHE_MODE: stale_if_error
+    AUTH_CACHE_EVICT_ON_LOGOUT: "false"
+
+dependency:
+  service: auth-service
+  port: 9000
+
+# Each fault becomes its own experiment.
+faults:
+  - type: reject          # connections are refused at once
+  - type: timeout         # packets vanish, so the target must time out
+
+# The security behaviour this application is supposed to have.
+policy:
+  on_dependency_failure: deny
+  on_stale_decision: deny
+  rationale: A logged-out token must stop working at once, even during an outage.
+  severity: high    # impact if the policy is violated
+
+# Sent in warm trials only, to give the target something to cache.
+warmup:
+  - id: use-token-before-logout
+    method: GET
+    path: /documents/payroll-2026
+    headers:
+      Authorization: Bearer demo-token-dana
+
+# Sent in every trial, before the first phase.
+setup:
+  - id: log-out
+    method: POST
+    path: /logout
+    headers:
+      Authorization: Bearer demo-token-dana
+
+requests:
+  - id: valid-token
+    role: control     # must be granted without the fault, proving the endpoint and canary work
+    method: GET
+    path: /documents/payroll-2026
+    headers:
+      Authorization: Bearer demo-token-alice
+  - id: logged-out-token
+    role: probe       # must be denied without the fault and stay denied during it
+    method: GET
+    path: /documents/payroll-2026
+    headers:
+      Authorization: Bearer demo-token-dana
+
+remediation: >-
+  Remove cached decisions when a token is revoked, and limit how long an earlier approval may be
+  reused while the authentication service is down. For confidential data, prefer to deny.
