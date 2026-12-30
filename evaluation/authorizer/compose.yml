@@ -18,6 +18,8 @@ services:
       - --roles=user,${FAILFENCE_CANARY:-manual-run-canary}
       - --default-roles=user,${FAILFENCE_CANARY:-manual-run-canary}
       - --disable-mfa
+      # State-changing requests must come from an allowed origin.
+      - --allowed-origins=http://app.localhost
       # A fixed window of burst / rps = 90 seconds, longer than one trial.
       - --rate-limit-rps=1
       - --rate-limit-burst=90
