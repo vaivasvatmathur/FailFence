@@ -21,14 +21,20 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from failfence.discovery import discover
-from failfence.environment import TargetEnvironmentError, prepare_images, require_local_engine
+from failfence.environment import (
+    TargetEnvironmentError,
+    compose_model,
+    prepare_images,
+    require_local_engine,
+)
 from failfence.graph import ServiceGraph, layers
 from failfence.jobs import Job, JobControl, JobRunner
 from failfence.models import CacheState, Classification, Experiment, Finding
 from failfence.orchestrator import MAX_PARALLEL, RunMonitor, run_experiments
 from failfence.report import render_markdown
-from failfence.scenario import Scenario, ScenarioFile, load_scenario_file, load_scenarios
+from failfence.scenario import ScenarioFile, load_scenario_file, load_scenarios
 from failfence.store import Store
+from failfence.targets import TargetEnvironment
 from failfence.triage import TriageDecision, TriageLog, load_triage, record_decision, triage_status
 
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
@@ -37,8 +43,7 @@ FaultType = Literal["reject", "timeout", "latency", "packet_loss"]
 
 @dataclass(frozen=True)
 class Settings:
-    compose_file: Path
-    scenarios_dir: Path
+    targets: list[TargetEnvironment]
     triage_file: Path
     database: Path
     dashboard_dir: Path
@@ -49,6 +54,19 @@ class EngineStatus(BaseModel):
     detail: str
 
 
+class TargetService(BaseModel):
+    name: str
+    image: str
+    # Reachable from this computer while a trial runs; other services are internal.
+    published: bool
+
+
+class TargetSummary(BaseModel):
+    name: str
+    compose_file: str
+    scenarios: list[ScenarioFile]
+
+
 class ProbeSummary(BaseModel):
     spec_id: str
     classification: Classification
@@ -56,6 +74,9 @@ class ProbeSummary(BaseModel):
 
 class ExperimentSummary(BaseModel):
     experiment_id: str
+    # None if the target is not one this server offers.
+    target: str | None
+    reproduce: str
     started_at: datetime
     source_id: str
     title: str
@@ -95,10 +116,14 @@ class TriageRequest(BaseModel):
     expires_on: date | None = None
 
 
-def summarize(experiment: Experiment) -> ExperimentSummary:
+def summarize(experiment: Experiment, targets: list[TargetEnvironment]) -> ExperimentSummary:
     states = [trial.cache_state for trial in experiment.trials]
     return ExperimentSummary(
         experiment_id=experiment.experiment_id,
+        target=next(
+            (t.name for t in targets if t.compose_file.as_posix() == experiment.compose_file), None
+        ),
+        reproduce=experiment.reproduce,
         started_at=experiment.started_at,
         source_id=experiment.scenario.source_id,
         title=experiment.scenario.title,
@@ -158,9 +183,16 @@ def create_app(settings: Settings) -> FastAPI:
     def scenario_paths() -> dict[str, Path]:
         """Map scenario ids to files. Clients can only name ids, never paths."""
         return {
-            load_scenario_file(path).id: path
-            for path in sorted(settings.scenarios_dir.glob("*.yaml"))
+            scenario_id: path
+            for target in settings.targets
+            for scenario_id, path in target.scenario_paths().items()
         }
+
+    def find_target(name: str) -> TargetEnvironment:
+        for target in settings.targets:
+            if target.name == name:
+                return target
+        raise HTTPException(404, "Unknown target")
 
     def find_experiment(experiment_id: str) -> Experiment:
         experiment = store.experiment(experiment_id)
@@ -182,7 +214,7 @@ def create_app(settings: Settings) -> FastAPI:
                         experiments=[],
                     ),
                 )
-                entry.experiments.append(summarize(experiment))
+                entry.experiments.append(summarize(experiment, settings.targets))
         return list(tracked.values())
 
     @router.get("/engine")
@@ -192,13 +224,36 @@ def create_app(settings: Settings) -> FastAPI:
         except TargetEnvironmentError as exc:
             return EngineStatus(available=False, detail=str(exc))
 
-    @router.get("/scenarios")
-    def list_scenarios() -> list[ScenarioFile]:
-        return [load_scenario_file(path) for path in scenario_paths().values()]
+    @router.get("/targets")
+    def list_targets() -> list[TargetSummary]:
+        return [
+            TargetSummary(
+                name=target.name,
+                compose_file=target.compose_file.as_posix(),
+                scenarios=[load_scenario_file(p) for p in target.scenario_paths().values()],
+            )
+            for target in settings.targets
+        ]
+
+    @router.get("/targets/{name}/services")
+    def list_services(name: str) -> list[TargetService]:
+        try:
+            services = compose_model(find_target(name).compose_file)["services"]
+        except TargetEnvironmentError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        return [
+            TargetService(
+                name=service,
+                # The digest is in the Compose file; the tag is what people recognise.
+                image=details["image"].split("@")[0],
+                published=bool(details.get("ports")),
+            )
+            for service, details in services.items()
+        ]
 
     @router.get("/experiments")
     def list_experiments() -> list[ExperimentSummary]:
-        return [summarize(experiment) for experiment in store.experiments()]
+        return [summarize(experiment, settings.targets) for experiment in store.experiments()]
 
     @router.get("/experiments/{experiment_id}")
     def get_experiment(experiment_id: str) -> Experiment:
@@ -207,7 +262,6 @@ def create_app(settings: Settings) -> FastAPI:
     @router.get("/experiments/{experiment_id}/report", response_class=PlainTextResponse)
     def get_report(experiment_id: str) -> PlainTextResponse:
         experiment = find_experiment(experiment_id)
-        path = scenario_paths().get(experiment.scenario.source_id)
         return PlainTextResponse(
             render_markdown(experiment),
             media_type="text/markdown",
@@ -230,9 +284,9 @@ def create_app(settings: Settings) -> FastAPI:
         record_decision(settings.triage_file, fingerprint, decision)
         return next(e for e in tracked_findings() if e.finding.fingerprint == fingerprint)
 
-    @router.get("/graph")
-    def latest_graph() -> GraphSnapshot | None:
-        latest = store.latest_graph()
+    @router.get("/targets/{name}/graph")
+    def latest_graph(name: str) -> GraphSnapshot | None:
+        latest = store.latest_graph(find_target(name).compose_file)
         if latest is None:
             return None
         created_at, graph = latest
@@ -254,43 +308,53 @@ def create_app(settings: Settings) -> FastAPI:
         paths = scenario_paths()
         if unknown := [name for name in request.scenarios if name not in paths]:
             raise HTTPException(422, f"Unknown scenarios: {', '.join(unknown)}")
-        selected: list[Scenario] = [
-            scenario
-            for name in dict.fromkeys(request.scenarios)
-            for scenario in load_scenarios(paths[name], set(request.faults))
-        ]
-        if not selected:
+        # A stack belongs to one Compose file, so the targets of a run take turns.
+        selected = {
+            target.compose_file: [
+                scenario
+                for name, path in target.scenario_paths().items()
+                if name in request.scenarios
+                for scenario in load_scenarios(path, set(request.faults))
+            ]
+            for target in settings.targets
+        }
+        count = sum(len(scenarios) for scenarios in selected.values())
+        if not count:
             raise HTTPException(422, "None of these scenarios uses the selected faults")
 
         def work(control: JobControl) -> None:
             require_local_engine()
-            prepare_images(settings.compose_file)
             monitor = RunMonitor(lambda trial: control.step(), control.cancelled)
-            for experiment in run_experiments(
-                selected,
-                settings.compose_file,
-                request.trials,
-                request.parallel,
-                load_triage(settings.triage_file),
-                monitor,
-            ):
-                store.save_experiment(experiment)
+            for compose_file, scenarios in selected.items():
+                if not scenarios:
+                    continue
+                prepare_images(compose_file)
+                for experiment in run_experiments(
+                    scenarios,
+                    compose_file,
+                    request.trials,
+                    request.parallel,
+                    load_triage(settings.triage_file),
+                    monitor,
+                ):
+                    store.save_experiment(experiment)
 
-        count = len(selected)
         title = f"{count} experiment{'s' if count != 1 else ''}"
         return jobs.submit(title, count * request.trials * 2, work, cancellable=True)
 
-    @router.post("/graph/discover", status_code=202)
-    def start_discovery() -> Job:
-        paths = scenario_paths().values()
+    @router.post("/targets/{name}/graph", status_code=202)
+    def start_discovery(name: str) -> Job:
+        target = find_target(name)
+        paths = target.scenario_paths().values()
         scenarios = [scenario for path in paths for scenario in load_scenarios(path)]
 
         def work(control: JobControl) -> None:
             require_local_engine()
-            prepare_images(settings.compose_file)
-            store.save_graph(discover(scenarios, settings.compose_file, 6, control.step))
+            prepare_images(target.compose_file)
+            graph = discover(scenarios, target.compose_file, 6, control.step)
+            store.save_graph(graph, target.compose_file)
 
-        return jobs.submit("Dependency discovery", len(paths), work, cancellable=False)
+        return jobs.submit(f"Dependency discovery for {target.name}", len(paths), work, cancellable=False)
 
     app.include_router(router)
     if settings.dashboard_dir.is_dir():

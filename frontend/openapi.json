@@ -237,6 +237,10 @@
             "title": "Fault",
             "type": "string"
           },
+          "reproduce": {
+            "title": "Reproduce",
+            "type": "string"
+          },
           "results": {
             "items": {
               "$ref": "#/components/schemas/ProbeSummary"
@@ -252,6 +256,17 @@
             "format": "date-time",
             "title": "Started At",
             "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
           },
           "title": {
             "title": "Title",
@@ -270,6 +285,8 @@
         },
         "required": [
           "experiment_id",
+          "target",
+          "reproduce",
           "started_at",
           "source_id",
           "title",
@@ -1314,6 +1331,55 @@
         "title": "Target",
         "type": "object"
       },
+      "TargetService": {
+        "properties": {
+          "image": {
+            "title": "Image",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "published": {
+            "title": "Published",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "image",
+          "published"
+        ],
+        "title": "TargetService",
+        "type": "object"
+      },
+      "TargetSummary": {
+        "properties": {
+          "compose_file": {
+            "title": "Compose File",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioFile"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "compose_file",
+          "scenarios"
+        ],
+        "title": "TargetSummary",
+        "type": "object"
+      },
       "TimeoutFault": {
         "additionalProperties": false,
         "description": "Silently drop packets, so the target waits until it gives up.",
@@ -1744,50 +1810,6 @@
         "summary": "Triage Finding"
       }
     },
-    "/api/graph": {
-      "get": {
-        "operationId": "latest_graph_api_graph_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/GraphSnapshot"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "title": "Response Latest Graph Api Graph Get"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Latest Graph"
-      }
-    },
-    "/api/graph/discover": {
-      "post": {
-        "operationId": "start_discovery_api_graph_discover_post",
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Job"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Start Discovery"
-      }
-    },
     "/api/jobs": {
       "get": {
         "operationId": "list_jobs_api_jobs_get",
@@ -1887,18 +1909,18 @@
         "summary": "Start Run"
       }
     },
-    "/api/scenarios": {
+    "/api/targets": {
       "get": {
-        "operationId": "list_scenarios_api_scenarios_get",
+        "operationId": "list_targets_api_targets_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ScenarioFile"
+                    "$ref": "#/components/schemas/TargetSummary"
                   },
-                  "title": "Response List Scenarios Api Scenarios Get",
+                  "title": "Response List Targets Api Targets Get",
                   "type": "array"
                 }
               }
@@ -1906,7 +1928,134 @@
             "description": "Successful Response"
           }
         },
-        "summary": "List Scenarios"
+        "summary": "List Targets"
+      }
+    },
+    "/api/targets/{name}/graph": {
+      "get": {
+        "operationId": "latest_graph_api_targets__name__graph_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/GraphSnapshot"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Latest Graph Api Targets  Name  Graph Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Latest Graph"
+      },
+      "post": {
+        "operationId": "start_discovery_api_targets__name__graph_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Discovery"
+      }
+    },
+    "/api/targets/{name}/services": {
+      "get": {
+        "operationId": "list_services_api_targets__name__services_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TargetService"
+                  },
+                  "title": "Response List Services Api Targets  Name  Services Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Services"
       }
     }
   }

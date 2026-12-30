@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { type Edge, type GraphSnapshot, isActive, type Job, post, useResource } from "../api";
 import { formatTime, plural } from "../format";
+import { TargetPicker } from "../TargetPicker";
 import { Loaded, Mono, Notice } from "../ui";
 
 const BOX = { width: 160, height: 46 };
@@ -19,12 +20,22 @@ const STATES = {
 const stateOf = (edge: Edge): keyof typeof STATES =>
   !edge.observed_in?.length ? "unobserved" : edge.tested_by?.length ? "tested" : "untested";
 
-export function MapPage({ version, jobs, onStarted }: { version: number; jobs: Job[]; onStarted: () => void }) {
-  const { data, error } = useResource<GraphSnapshot | null>("/graph", version);
+interface MapProps { version: number; jobs: Job[]; onStarted: () => void }
+
+export function MapPage({ target, ...props }: MapProps & { target?: string }) {
+  return (
+    <TargetPicker page="map" selected={target}>
+      {(current) => <TargetMap key={current.name} target={current.name} {...props} />}
+    </TargetPicker>
+  );
+}
+
+function TargetMap({ target, version, jobs, onStarted }: MapProps & { target: string }) {
+  const { data, error } = useResource<GraphSnapshot | null>(`/targets/${target}/graph`, version);
   const [problem, setProblem] = useState<string>();
   const discover = () => {
     setProblem(undefined);
-    post("/graph/discover").then(onStarted, (failure: Error) => setProblem(failure.message));
+    post(`/targets/${target}/graph`).then(onStarted, (failure: Error) => setProblem(failure.message));
   };
   return (
     <div className="space-y-6">

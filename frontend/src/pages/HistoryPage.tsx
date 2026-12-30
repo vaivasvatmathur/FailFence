@@ -31,10 +31,10 @@ export function HistoryPage({ version }: { version: number }) {
           }
           return (
             <div className="panel overflow-x-auto">
-              <table className="grid-table min-w-[44rem]">
+              <table className="grid-table min-w-[50rem]">
                 <thead>
                   <tr>
-                    <th scope="col">Scenario</th><th scope="col">Fault</th><th scope="col">Verdict</th>
+                    <th scope="col">Scenario</th><th scope="col">Target</th><th scope="col">Fault</th><th scope="col">Verdict</th>
                     <th scope="col">Trials</th><th scope="col">Started</th>
                   </tr>
                 </thead>
@@ -42,6 +42,7 @@ export function HistoryPage({ version }: { version: number }) {
                   {shown.map((e) => (
                     <tr key={e.experiment_id}>
                       <td><a href={`#/experiments/${e.experiment_id}`}><Mono>{e.source_id}</Mono></a></td>
+                      <td>{e.target ?? "Not available"}</td>
                       <td>{faultLabel(e.fault)}</td>
                       <td>{e.results.map((r) => <Verdict key={r.spec_id} value={r.classification} />)}</td>
                       <td className="tabular-nums">{e.trials.warm} warm, {e.trials.cold} cold</td>

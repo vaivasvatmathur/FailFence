@@ -48,12 +48,16 @@ python -m failfence serve
 
 Then open http://127.0.0.1:8700.
 
-- **Board:** the latest verdict for every scenario and fault. Select scenarios to run them, follow
-  their progress and stop them.
-- **Findings:** evidence, remediation and triage for each weakness.
+- **Board:** the latest verdict for every scenario and fault of a target environment, and the
+  services it consists of. Select scenarios to run them, follow their progress and stop them.
+- **Findings:** evidence, steps to reproduce, remediation and triage for each weakness.
 - **History:** every experiment, filterable by verdict. An experiment shows each trial's baseline,
   fault and recovery side by side, with the measured state of the dependency.
 - **Service map:** the discovered graph. Select a request to follow its path step by step.
+
+A target environment is a folder with a Compose file and a `scenarios` folder. By default, the
+dashboard offers the sample application and the products in `evaluation/`. Use `--target FOLDER`
+(repeatable) after `serve` to choose others.
 
 Runs from the command line appear here too: both use `reports/failfence.db` (SQLite).
 `python -m failfence import` adds older reports from the report folder. Triage decisions are kept
@@ -212,8 +216,8 @@ python -m pytest -m integration         # real experiments; fails without Docker
 
 ## Limitations
 
-- The vulnerabilities are deliberately planted. These runs validate the detector; they do not show
-  that FailFence finds unknown bugs in real applications.
+- The sample application's weaknesses are planted, and the [third-party results](evaluation/README.md)
+  match documented behaviour. Neither shows that FailFence finds unknown weaknesses.
 - Cold trials assume that all caches live inside the stack. A cache outside it would not be reset.
 - A stale grant is only found if the scenario's warmup requests cause something to be cached.
 - Packet loss is seeded, but kernel retransmission timing still varies, so a trial can be
@@ -236,8 +240,15 @@ Full matrix on 2026-12-30, at the end of Phase 4 (one Windows 11 laptop, Docker 
 | Secure configurations wrongly reported | 0 of 16 |
 | Inconclusive or failed trials | 0 of 136 |
 | Mean time per trial / total time | 29 s / 8 min 19 s |
+| Findings where all trials agree | 18 of 18 |
+| Experiments needed to show every weakness | 11 of 34, using only refused connections |
 
-To repeat it: `python -m failfence run (Get-ChildItem scenarios/*.yaml) --trials 2 --parallel 8`
+To repeat it: `python -m failfence run (Get-ChildItem scenarios/*.yaml) --trials 2 --parallel 8`, then
+`python scripts/metrics.py`. The last row was worked out from the results, so it does not prove that
+one fault type is enough elsewhere. See the [evaluation](evaluation/README.md#metrics).
+
+Before reporting a weakness in someone else's software, follow the
+[disclosure process](docs/responsible-disclosure.md).
 
 ## Troubleshooting on Windows
 

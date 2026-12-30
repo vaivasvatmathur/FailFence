@@ -60,11 +60,11 @@ export function App() {
       </header>
       <JobStrip jobs={jobs} onChange={reload} />
       <main className="pt-8">
-        {page === "board" && <BoardPage version={progress} jobs={jobs} onStarted={reload} />}
+        {page === "board" && <BoardPage target={id} version={progress} jobs={jobs} onStarted={reload} />}
         {page === "findings" && <FindingsPage selected={id} version={finished} />}
         {page === "history" && <HistoryPage version={progress} />}
         {page === "experiments" && id && <ExperimentPage key={id} id={id} />}
-        {page === "map" && <MapPage version={finished} jobs={jobs} onStarted={reload} />}
+        {page === "map" && <MapPage target={id} version={finished} jobs={jobs} onStarted={reload} />}
       </main>
     </div>
   );

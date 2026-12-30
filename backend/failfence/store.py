@@ -24,7 +24,8 @@ CREATE INDEX IF NOT EXISTS experiments_by_time ON experiments (started_at);
 CREATE TABLE IF NOT EXISTS graphs (
     id INTEGER PRIMARY KEY,
     created_at TEXT NOT NULL,
-    document TEXT NOT NULL
+    document TEXT NOT NULL,
+    compose_file TEXT NOT NULL DEFAULT 'docker-compose.yml'
 );
 """
 
@@ -35,6 +36,13 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            # Databases from Phase 5 only had graphs of the sample application.
+            columns = [row[1] for row in connection.execute("PRAGMA table_info(graphs)")]
+            if "compose_file" not in columns:
+                connection.execute(
+                    "ALTER TABLE graphs ADD COLUMN "
+                    "compose_file TEXT NOT NULL DEFAULT 'docker-compose.yml'"
+                )
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -74,17 +82,19 @@ class Store:
             ).fetchall()
         return [Experiment.model_validate_json(row[0]) for row in rows]
 
-    def save_graph(self, graph: ServiceGraph) -> None:
+    def save_graph(self, graph: ServiceGraph, compose_file: Path) -> None:
         with self._connect() as connection:
             connection.execute(
-                "INSERT INTO graphs (created_at, document) VALUES (?, ?)",
-                (datetime.now(UTC).isoformat(), graph.model_dump_json()),
+                "INSERT INTO graphs (created_at, document, compose_file) VALUES (?, ?, ?)",
+                (datetime.now(UTC).isoformat(), graph.model_dump_json(), compose_file.as_posix()),
             )
 
-    def latest_graph(self) -> tuple[datetime, ServiceGraph] | None:
+    def latest_graph(self, compose_file: Path) -> tuple[datetime, ServiceGraph] | None:
         with self._connect() as connection:
             row = connection.execute(
-                "SELECT created_at, document FROM graphs ORDER BY id DESC LIMIT 1"
+                "SELECT created_at, document FROM graphs WHERE compose_file = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (compose_file.as_posix(),),
             ).fetchone()
         if row is None:
             return None

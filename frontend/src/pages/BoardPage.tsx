@@ -1,38 +1,73 @@
 import { useMemo, useState } from "react";
 import {
   type ExperimentSummary, type FaultType, isActive, type Job, post, type RunRequest,
-  type ScenarioFile, useResource,
+  type ScenarioFile, type TargetService, type TargetSummary, useResource,
 } from "../api";
 import { FAULTS, plural } from "../format";
+import { TargetPicker } from "../TargetPicker";
 import { Loaded, Mono, Notice, Verdict } from "../ui";
 
 const connection = ({ dependency, target }: ScenarioFile) =>
   `${dependency.caller ?? target.service} → ${dependency.service}:${dependency.port}`;
 
-export function BoardPage({ version, jobs, onStarted }: {
+export function BoardPage({ target, version, jobs, onStarted }: {
+  target?: string;
   version: number;
   jobs: Job[];
   onStarted: () => void;
 }) {
-  const scenarios = useResource<ScenarioFile[]>("/scenarios");
   const experiments = useResource<ExperimentSummary[]>("/experiments", version);
   return (
-    <Loaded data={scenarios.data} error={scenarios.error}>
-      {(files) => (
+    <TargetPicker page="board" selected={target}>
+      {(current) => (
         <Loaded data={experiments.data} error={experiments.error}>
-          {(history) => <Board files={files} history={history} busy={jobs.some(isActive)} onStarted={onStarted} />}
+          {(history) => (
+            <Board key={current.name} target={current} busy={jobs.some(isActive)} onStarted={onStarted}
+              history={history.filter((experiment) => experiment.target === current.name)} />
+          )}
         </Loaded>
       )}
-    </Loaded>
+    </TargetPicker>
   );
 }
 
-function Board({ files, history, busy, onStarted }: {
-  files: ScenarioFile[];
+/** The services that every trial starts for this target. */
+function Services({ target }: { target: TargetSummary }) {
+  const { data, error } = useResource<TargetService[]>(`/targets/${target.name}/services`);
+  return (
+    <details className="panel px-4 py-3">
+      <summary>
+        Services of <strong>{target.name}</strong>{" "}
+        <span className="text-muted">({data ? plural(data.length, "container") + " per trial" : target.compose_file})</span>
+      </summary>
+      <div className="mt-3">
+        <Loaded data={data} error={error}>
+          {(services) => (
+            <>
+              <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-[12rem_1fr]">
+                {services.map((service) => (
+                  <div key={service.name} className="contents">
+                    <dt className="font-semibold">{service.name}</dt>
+                    <dd><Mono>{service.image}</Mono> {service.published && <span className="text-muted">receives the requests</span>}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-2 text-muted">Defined in <Mono>{target.compose_file}</Mono></p>
+            </>
+          )}
+        </Loaded>
+      </div>
+    </details>
+  );
+}
+
+function Board({ target, history, busy, onStarted }: {
+  target: TargetSummary;
   history: ExperimentSummary[];
   busy: boolean;
   onStarted: () => void;
 }) {
+  const files = target.scenarios;
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [faults, setFaults] = useState<Set<FaultType>>(new Set(["reject", "timeout"]));
   const [trials, setTrials] = useState(2);
@@ -90,6 +125,8 @@ function Board({ files, history, busy, onStarted }: {
               `${count("inconclusive", "infrastructure_failure")} gave no verdict.`}
         </p>
       </div>
+
+      <Services target={target} />
 
       <div className="panel overflow-x-auto">
         <table className="grid-table min-w-[52rem]">

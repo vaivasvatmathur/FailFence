@@ -24,6 +24,7 @@ from failfence.orchestrator import MAX_PARALLEL, run_experiments
 from failfence.report import load_experiments, write_report
 from failfence.scenario import load_scenarios
 from failfence.store import Store
+from failfence.targets import TargetError, default_folders, load_targets
 from failfence.triage import TriageDecision, load_triage, record_decision
 
 EXIT_OK = 0
@@ -86,7 +87,14 @@ def _parser() -> argparse.ArgumentParser:
 
     serve = commands.add_parser("serve", help="start the local dashboard")
     serve.add_argument("--port", type=int, default=8700)
-    serve.add_argument("--scenarios", type=Path, default=Path("scenarios"), help="scenario folder")
+    serve.add_argument(
+        "--target",
+        type=Path,
+        action="append",
+        metavar="FOLDER",
+        help="folder with a Compose file and a scenarios folder; repeat for several "
+        "(default: the sample application and everything in evaluation/)",
+    )
 
     commands.add_parser("import", help="add the reports in the report folder to the history")
 
@@ -117,7 +125,7 @@ def main() -> int:
     }
     try:
         return commands[args.command](args)
-    except (TargetEnvironmentError, OSError, ValidationError, YAMLError) as exc:
+    except (TargetEnvironmentError, TargetError, OSError, ValidationError, YAMLError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_SETUP_ERROR
 
@@ -173,7 +181,7 @@ def _discover(args: argparse.Namespace) -> int:
     require_local_engine()
     prepare_images(args.compose_file)
     graph = discover(scenarios, args.compose_file, args.parallel)
-    Store(args.database).save_graph(graph)
+    Store(args.database).save_graph(graph, args.compose_file)
     report = write_graph(graph, args.output / "graph")
     for edge in graph.edges:
         print(f"  {edge.caller} -> {edge.service}:{edge.port} [{edge_state(edge)}]")
@@ -188,8 +196,7 @@ def _serve(args: argparse.Namespace) -> int:
     if not dashboard.is_dir():
         print("note: no dashboard build found; run `npm run build` in frontend/", file=sys.stderr)
     settings = Settings(
-        compose_file=args.compose_file,
-        scenarios_dir=args.scenarios,
+        targets=load_targets(args.target or default_folders()),
         triage_file=args.triage_file,
         database=args.database,
         dashboard_dir=dashboard,

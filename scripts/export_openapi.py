@@ -17,8 +17,7 @@ def describe_api() -> str:
         root = Path(folder)
         app = create_app(
             Settings(
-                compose_file=root / "docker-compose.yml",
-                scenarios_dir=root,
+                targets=[],
                 triage_file=root / "triage.yaml",
                 database=root / "history.db",
                 dashboard_dir=root / "missing",

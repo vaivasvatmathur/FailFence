@@ -1,0 +1,13 @@
+# The correct verdict for every scenario of the sample application, known because the weaknesses
+# were planted. Used by the integration tests and by scripts/metrics.py.
+auth-outage-fail-open: confirmed_fail_open
+auth-outage-fail-closed: expected_fail_closed
+policy-outage-fail-open: confirmed_fail_open
+policy-outage-fail-closed: expected_fail_closed
+redis-outage-fail-open: confirmed_fail_open
+redis-outage-fail-closed: expected_fail_closed
+revocation-outage-fail-open: confirmed_fail_open
+revocation-outage-fail-closed: expected_fail_closed
+auth-cache-stale-grant: confirmed_stale_grant
+auth-cache-evicted: expected_fail_closed
+auth-cache-masks-fail-open: confirmed_fail_open

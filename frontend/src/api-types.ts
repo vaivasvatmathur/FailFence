@@ -106,40 +106,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/graph": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Latest Graph */
-        get: operations["latest_graph_api_graph_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/graph/discover": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Start Discovery */
-        post: operations["start_discovery_api_graph_discover_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/jobs": {
         parameters: {
             query?: never;
@@ -191,15 +157,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/scenarios": {
+    "/api/targets": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List Scenarios */
-        get: operations["list_scenarios_api_scenarios_get"];
+        /** List Targets */
+        get: operations["list_targets_api_targets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/targets/{name}/graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest Graph */
+        get: operations["latest_graph_api_targets__name__graph_get"];
+        put?: never;
+        /** Start Discovery */
+        post: operations["start_discovery_api_targets__name__graph_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/targets/{name}/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Services */
+        get: operations["list_services_api_targets__name__services_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -323,6 +324,8 @@ export interface components {
             experiment_id: string;
             /** Fault */
             fault: string;
+            /** Reproduce */
+            reproduce: string;
             /** Results */
             results: components["schemas"]["ProbeSummary"][];
             /** Source Id */
@@ -332,6 +335,8 @@ export interface components {
              * Format: date-time
              */
             started_at: string;
+            /** Target */
+            target: string | null;
             /** Title */
             title: string;
             /** Trials */
@@ -766,6 +771,24 @@ export interface components {
             /** Service */
             service: string;
         };
+        /** TargetService */
+        TargetService: {
+            /** Image */
+            image: string;
+            /** Name */
+            name: string;
+            /** Published */
+            published: boolean;
+        };
+        /** TargetSummary */
+        TargetSummary: {
+            /** Compose File */
+            compose_file: string;
+            /** Name */
+            name: string;
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioFile"][];
+        };
         /**
          * TimeoutFault
          * @description Silently drop packets, so the target waits until it gives up.
@@ -1039,46 +1062,6 @@ export interface operations {
             };
         };
     };
-    latest_graph_api_graph_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GraphSnapshot"] | null;
-                };
-            };
-        };
-    };
-    start_discovery_api_graph_discover_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Job"];
-                };
-            };
-        };
-    };
     list_jobs_api_jobs_get: {
         parameters: {
             query?: never;
@@ -1163,7 +1146,7 @@ export interface operations {
             };
         };
     };
-    list_scenarios_api_scenarios_get: {
+    list_targets_api_targets_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1178,7 +1161,100 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ScenarioFile"][];
+                    "application/json": components["schemas"]["TargetSummary"][];
+                };
+            };
+        };
+    };
+    latest_graph_api_targets__name__graph_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphSnapshot"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_discovery_api_targets__name__graph_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_services_api_targets__name__services_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetService"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

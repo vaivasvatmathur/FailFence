@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import yaml
 
 from failfence.environment import TargetStack, prepare_images, docker, require_local_engine
 from failfence.injector import FaultInjector
@@ -23,18 +24,10 @@ from failfence.triage import TriageLog
 
 pytestmark = pytest.mark.integration
 
+PLANTED = Path(__file__).parents[2] / "evaluation" / "planted.yaml"
 EXPECTED = {
-    "auth-outage-fail-open": Classification.FAIL_OPEN,
-    "auth-outage-fail-closed": Classification.FAIL_CLOSED,
-    "policy-outage-fail-open": Classification.FAIL_OPEN,
-    "policy-outage-fail-closed": Classification.FAIL_CLOSED,
-    "redis-outage-fail-open": Classification.FAIL_OPEN,
-    "redis-outage-fail-closed": Classification.FAIL_CLOSED,
-    "revocation-outage-fail-open": Classification.FAIL_OPEN,
-    "revocation-outage-fail-closed": Classification.FAIL_CLOSED,
-    "auth-cache-stale-grant": Classification.STALE_GRANT,
-    "auth-cache-evicted": Classification.FAIL_CLOSED,
-    "auth-cache-masks-fail-open": Classification.FAIL_OPEN,
+    name: Classification(verdict)
+    for name, verdict in yaml.safe_load(PLANTED.read_text(encoding="utf-8")).items()
 }
 
 

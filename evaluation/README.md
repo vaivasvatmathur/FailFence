@@ -3,8 +3,9 @@
 FailFence was built against sample services with planted weaknesses. This evaluation runs it
 against three open-source products, unmodified and pinned by image digest.
 
-**These are not new vulnerabilities.** Each failure behaviour below is described in the product's
-documentation, configuration reference or source comments. The evaluation shows that FailFence
+**The access results are not new vulnerabilities.** Each fail-open below is described in the
+product's documentation, configuration reference or source comments. See the
+[disclosure record](../docs/responsible-disclosure.md#record). The evaluation shows that FailFence
 measures it correctly from the outside, and what it means for someone running the product.
 
 ## Results
@@ -60,6 +61,50 @@ When Redis silently stops answering, Authorizer hangs, for legitimate and blocke
 answered again right after the fault was removed. No data was released, but this does not show that
 it fails closed: what happens after five minutes was not measured. `--rate-limit-fail-closed` does
 not help here, because the limiter is still waiting for Redis.
+
+## Metrics
+
+From `python scripts/metrics.py reports/evaluation`, for the main run:
+
+### Authorizer
+
+| Metric | Result |
+|---|---|
+| Experiments / trials | 24 / 96 |
+| Scenarios with a confirmed weakness | 3 |
+| Findings where all trials agree | 3 of 3 (100%) |
+| Experiments without a verdict | 18 of 24 (75%) |
+| Mean time per trial | 39 s |
+| Experiments needed to show every weakness (only reject) | 6 of 24 (25%), 24 trials |
+
+### APISIX
+
+| Metric | Result |
+|---|---|
+| Experiments / trials | 16 / 64 |
+| Scenarios with a confirmed weakness | 2 |
+| Findings where all trials agree | 8 of 8 (100%) |
+| Experiments without a verdict | 0 of 16 (0%) |
+| Mean time per trial | 17 s |
+| Experiments needed to show every weakness (only reject) | 4 of 16 (25%), 16 trials |
+
+### Kong
+
+| Metric | Result |
+|---|---|
+| Experiments / trials | 8 / 32 |
+| Scenarios with a confirmed weakness | 1 |
+| Findings where all trials agree | 4 of 4 (100%) |
+| Experiments without a verdict | 0 of 8 (0%) |
+| Mean time per trial | 28 s |
+| Experiments needed to show every weakness (only reject) | 2 of 8 (25%), 8 trials |
+
+Exhaustive testing here means every scenario with every fault it lists. The last row is the smallest
+set of fault types that still shows every weakness; FailFence does not choose it by itself. For all
+three products, and for the [sample application](../README.md#measured-results), refused connections
+alone were enough. This was worked out afterwards from the same data, so it is not a rule: code that
+handles only timeouts badly would be missed. The other faults also showed that Authorizer hangs.
+A practical order is `--fault reject` first, then the full set before a release.
 
 ## Limits
 

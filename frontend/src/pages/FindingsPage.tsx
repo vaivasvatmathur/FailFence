@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { post, type TrackedFinding, type TriageRequest, useResource } from "../api";
-import { faultLabel, formatTime, plural, TRIAGE } from "../format";
+import { faultLabel, formatTime, plural, TRIAGE, VERDICTS } from "../format";
 import { Loaded, Mono, Notice, Verdict } from "../ui";
 
 const SEVERITIES = ["critical", "high", "medium", "low"];
@@ -44,7 +44,7 @@ function FindingList({ title, entries }: { title: string; entries: TrackedFindin
             <div>
               <a href={`#/findings/${finding.fingerprint}`} className="font-semibold">{finding.title}</a>
               <p className="text-sm text-muted">
-                <Mono>{experiments[0]?.source_id}</Mono>, shown by {plural(experiments.length, "experiment")}, last on{" "}
+                {experiments[0]?.target && `${experiments[0].target}, `}<Mono>{experiments[0]?.source_id}</Mono>, shown by {plural(experiments.length, "experiment")}, last on{" "}
                 {formatTime(last_seen)}
               </p>
             </div>
@@ -61,6 +61,7 @@ function FindingList({ title, entries }: { title: string; entries: TrackedFindin
 
 function FindingDetail({ entry, onTriaged }: { entry: TrackedFinding; onTriaged: () => void }) {
   const { finding, experiments } = entry;
+  const latest = experiments[0];
   const facts: [string, string][] = [
     ["Severity", finding.severity],
     ["Affected service", finding.affected_service],
@@ -80,7 +81,7 @@ function FindingDetail({ entry, onTriaged }: { entry: TrackedFinding; onTriaged:
       </div>
 
       <div className="grid items-start gap-8 lg:grid-cols-[1fr_20rem]">
-        <div className="space-y-8">
+        <div className="min-w-0 space-y-8">
           <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr]">
             {facts.map(([name, value]) => (
               <div key={name} className="contents">
@@ -101,6 +102,23 @@ function FindingDetail({ entry, onTriaged }: { entry: TrackedFinding; onTriaged:
               ))}
             </dl>
           </section>
+
+          {latest && (
+            <section className="space-y-2">
+              <h2>Steps to reproduce</h2>
+              <ol className="list-decimal space-y-2 pl-5">
+                <li>Start Docker, and open a terminal in the FailFence folder with its Python environment active.</li>
+                <li>
+                  Run this command. It starts new containers and applies the fault only there.
+                  <pre className="panel mt-1 overflow-x-auto px-3 py-2 font-mono text-sm"><code>{latest.reproduce}</code></pre>
+                </li>
+                <li>
+                  Check the verdict for <Mono>{finding.probe}</Mono>. It should be{" "}
+                  <strong>{VERDICTS[finding.kind].label}</strong>: denied normally, but granted during the fault.
+                </li>
+              </ol>
+            </section>
+          )}
 
           <section className="space-y-2">
             <h2>Remediation</h2>
