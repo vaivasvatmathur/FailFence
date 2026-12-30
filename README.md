@@ -1,5 +1,7 @@
 # FailFence
 
+[![Tests](https://github.com/vaivasvatmathur/FailFence/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/vaivasvatmathur/FailFence/actions/workflows/tests.yml)
+
 What does your app do when its login service goes down? Hopefully it says no. Some apps shrug and
 let everyone in. That's called *failing open*, and it's easy to miss because everything looks fine
 until the day something breaks.
@@ -140,6 +142,8 @@ python -m pytest -m "not integration"   # quick, no Docker needed
 python -m pytest -m integration         # runs real experiments in Docker
 ```
 
+GitHub Actions runs both on every push.
+
 For frontend work, run `python -m failfence serve` and `npm --prefix frontend run dev` side by side.
 If you change the API, run `python scripts/export_openapi.py` and `npm --prefix frontend run types`.
 There's a test that fails if you forget the first one.
@@ -150,3 +154,7 @@ There's a test that fails if you forget the first one.
   `python -m failfence` instead.
 - Docker Desktop fails with an error about `sailor-ingest.sock`: start it from the Start menu or a
   normal terminal, not from inside another app.
+
+## License
+
+[MIT](LICENSE)

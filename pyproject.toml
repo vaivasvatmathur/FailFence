@@ -6,6 +6,9 @@ build-backend = "setuptools.build_meta"
 name = "failfence"
 version = "0.1.0"
 description = "Breaks security dependencies on purpose to find apps that fail open"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115,<1",
