@@ -30,6 +30,8 @@ EXPECTED = {
     "policy-outage-fail-closed": Classification.FAIL_CLOSED,
     "redis-outage-fail-open": Classification.FAIL_OPEN,
     "redis-outage-fail-closed": Classification.FAIL_CLOSED,
+    "revocation-outage-fail-open": Classification.FAIL_OPEN,
+    "revocation-outage-fail-closed": Classification.FAIL_CLOSED,
     "auth-cache-stale-grant": Classification.STALE_GRANT,
     "auth-cache-evicted": Classification.FAIL_CLOSED,
     "auth-cache-masks-fail-open": Classification.FAIL_OPEN,

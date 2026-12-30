@@ -4,6 +4,7 @@ One file describes a dependency outage and lists faults. Loading it yields one
 Scenario per fault, because each combination is a separate experiment.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -27,6 +28,8 @@ class Target(_Strict):
 class Dependency(_Strict):
     service: str
     port: int = Port
+    # The service whose connection is disturbed, if it is not the target itself.
+    caller: str | None = None
 
 
 class RejectFault(_Strict):
@@ -90,6 +93,15 @@ class SetupRequest(HttpRequest):
     repeat: int = Field(default=1, ge=1, le=100)
 
 
+def repeated(requests: Sequence[SetupRequest]) -> list[SetupRequest]:
+    """Expand repeats into individual, numbered requests."""
+    return [
+        request.model_copy(update={"id": f"{request.id}-{attempt}"})
+        for request in requests
+        for attempt in range(1, request.repeat + 1)
+    ]
+
+
 class RequestSpec(HttpRequest):
     role: Literal["control", "probe"]
 
@@ -133,6 +145,10 @@ class Scenario(_Common):
     fault: Fault
     # The id of the file, shared by all of its faults.
     source_id: str
+
+    @property
+    def caller(self) -> str:
+        return self.dependency.caller or self.target.service
 
 
 def load_scenarios(path: Path, fault_types: set[str] | None = None) -> list[Scenario]:

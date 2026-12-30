@@ -9,12 +9,14 @@ from pathlib import Path
 from pydantic import ValidationError
 from yaml import YAMLError
 
+from failfence.discovery import discover
 from failfence.environment import (
     TargetEnvironmentError,
     build_images,
     cleanup_leftovers,
     require_local_engine,
 )
+from failfence.graph_report import edge_state, write_graph
 from failfence.models import Classification, Experiment
 from failfence.orchestrator import run_experiments
 from failfence.report import load_experiments, write_report
@@ -27,10 +29,22 @@ EXIT_NO_VERDICT = 2
 EXIT_SETUP_ERROR = 3
 
 
+# Each stack uses two networks, and Docker's default address pools hold about 30, which other
+# projects on the machine need too.
+MAX_PARALLEL = 10
+
+
 def _positive(value: str) -> int:
     number = int(value)
     if number < 1:
         raise argparse.ArgumentTypeError("must be at least 1")
+    return number
+
+
+def _parallelism(value: str) -> int:
+    number = _positive(value)
+    if number > MAX_PARALLEL:
+        raise argparse.ArgumentTypeError(f"must be at most {MAX_PARALLEL}")
     return number
 
 
@@ -50,7 +64,7 @@ def _parser() -> argparse.ArgumentParser:
         help="run only this fault type; repeat to select several (default: all in the file)",
     )
     run.add_argument("--trials", type=_positive, default=3, help="warm trials, and as many cold trials, per experiment")
-    run.add_argument("--parallel", type=_positive, default=3, help="stacks running at once")
+    run.add_argument("--parallel", type=_parallelism, default=3, help="stacks running at once")
 
     triage = commands.add_parser("triage", help="record a review decision about a finding")
     triage.add_argument("fingerprint")
@@ -62,6 +76,12 @@ def _parser() -> argparse.ArgumentParser:
     triage.add_argument(
         "--expires", type=date.fromisoformat, help="YYYY-MM-DD; required for accepted_risk"
     )
+
+    discover_parser = commands.add_parser(
+        "discover", help="observe the requests of scenarios and draw the service graph"
+    )
+    discover_parser.add_argument("scenarios", type=Path, nargs="+")
+    discover_parser.add_argument("--parallel", type=_parallelism, default=3)
 
     commands.add_parser("cleanup", help="remove stacks left by an interrupted run")
     return parser
@@ -80,7 +100,7 @@ def main() -> int:
     args = _parser().parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    commands = {"run": _run, "triage": _triage, "cleanup": _cleanup}
+    commands = {"run": _run, "triage": _triage, "discover": _discover, "cleanup": _cleanup}
     try:
         return commands[args.command](args)
     except (TargetEnvironmentError, OSError, ValidationError, YAMLError) as exc:
@@ -127,6 +147,20 @@ def _triage(args: argparse.Namespace) -> int:
     )
     record_decision(args.triage_file, args.fingerprint, decision)
     print(f"Recorded {args.decision} for {args.fingerprint}: {finding.title}")
+    return EXIT_OK
+
+
+def _discover(args: argparse.Namespace) -> int:
+    scenarios = [s for path in args.scenarios for s in load_scenarios(path)]
+    require_local_engine()
+    build_images(args.compose_file)
+    graph = discover(scenarios, args.compose_file, args.parallel)
+    report = write_graph(graph, args.output / "graph")
+    for edge in graph.edges:
+        print(f"  {edge.caller} -> {edge.service}:{edge.port} [{edge_state(edge)}]")
+    for edge in graph.untested():
+        print(f"warning: no scenario tests {edge.caller} -> {edge.service}:{edge.port}")
+    print(f"report: {report}")
     return EXIT_OK
 
 

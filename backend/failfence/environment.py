@@ -51,6 +51,11 @@ def build_images(compose_file: Path) -> None:
     docker("compose", "-f", str(compose_file), "--profile", "tools", "build", timeout=600)
 
 
+def compose_model(compose_file: Path) -> dict[str, Any]:
+    """Return the Compose file with defaults applied, as Docker Compose understands it."""
+    return json.loads(docker("compose", "-f", str(compose_file), "config", "--format", "json"))
+
+
 class TargetStack:
     """A Compose project that exists for a single trial."""
 
@@ -98,6 +103,11 @@ class TargetStack:
             details["Config"]["Labels"]["com.docker.compose.service"]: details["Image"]
             for details in self._inspect_all()
         }
+
+    def containers(self) -> dict[str, dict[str, Any]]:
+        """Return every container of the stack by service name."""
+        services = [c["Config"]["Labels"]["com.docker.compose.service"] for c in self._inspect_all()]
+        return {service: self.container(service) for service in services}
 
     def _inspect_all(self) -> list[dict[str, Any]]:
         # Containers do not change during a trial, so one inspection is enough.

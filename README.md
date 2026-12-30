@@ -6,8 +6,9 @@ deny when a security dependency, such as an authentication service, becomes unav
 It breaks the dependency in a disposable local environment, replays requests, and reports a
 finding only when protected data was demonstrably released because of the fault.
 
-**Status: Phase 3.** Three dependencies, four fault types, cache-aware verdicts, finding triage, a
-command-line interface, and JSON/Markdown reports. See [Roadmap](#roadmap).
+**Status: Phase 4.** Dependency discovery with a service graph, four fault types, cache-aware
+verdicts, finding triage, a command-line interface, and JSON/Markdown reports. See
+[Roadmap](#roadmap).
 
 ## Quick start
 
@@ -31,9 +32,32 @@ The first run also builds the images. Reports are written to `reports/`.
 
 Each scenario file runs once per fault it lists; use `--fault TYPE` (repeatable) to select some.
 `--trials N` sets the number of warm trials and of cold trials (default 3 each), and `--parallel N`
-the number of stacks at once (default 3). `--output DIR` goes before `run`.
+the number of stacks at once (default 3, at most 10, because each needs two Docker networks). `--output DIR` goes before `run`.
 If a run is killed, `python -m failfence cleanup` removes its stacks. Do not use it while another
 run is active, because it removes those stacks too.
+
+## Dependency discovery
+
+```powershell
+python -m failfence discover (Get-ChildItem scenarios/*.yaml)
+```
+
+This replays each scenario's requests without faults and writes the service graph to
+`reports/graph/` as SVG, Markdown and JSON. For the sample application it finds:
+
+![Service graph of the sample application](docs/service-graph.svg)
+
+It combines three kinds of evidence for each connection and shows where they disagree:
+
+- **Configured:** service addresses in the Compose file's environment variables.
+- **Observed:** a passive packet capture in every container's network namespace records which
+  services are contacted for each request, and in which order. This also finds indirect
+  dependencies, such as `auth-service -> redis`, which a client of the API cannot see.
+- **Tested:** whether any of the given scenarios injects a fault there. `discover` warns about
+  connections that are in use but untested.
+
+To test an indirect dependency, set `dependency.caller` in the scenario to the service whose
+connection should be disturbed.
 
 ## What is tested
 
@@ -43,7 +67,10 @@ run is active, because it removes those stacks too.
 | `policy-service` | Read a salary record | Signed-in user without permission |
 | `redis` (attempt limiter) | Unlock a shared link with a PIN | Correct PIN on a link that is already locked |
 
-Each has a fail-open and a fail-closed configuration, tested with every fault below. Three more
+Each has a fail-open and a fail-closed configuration, tested with every fault below.
+
+An indirect dependency, `auth-service -> redis` (the list of revoked tokens), also has both
+configurations. Its probe is a logged-out token, tested with `reject` and `timeout`. Three more
 targets cache authentication decisions, tested with `reject` and `timeout`:
 
 | Scenario | Behaviour | Expected verdict |
@@ -130,6 +157,8 @@ first never hides the second.
 - **A pause before each fault.** A fault can block a delayed TCP acknowledgement, which makes the
   dependency resend an old reply that looks new. Waiting 250 ms, longer than Linux's maximum
   acknowledgement delay, avoids this.
+- **Kernel timestamps for request order.** Sidecars read packets with varying delay, so their own
+  clocks could show an answerer acting before its caller. The kernel's packet times do not.
 - **One edge, not the whole service.** Faults apply in the target's namespace and only to one
   address and port. The dependency, the target's other traffic and the host are unaffected.
 - **One long-lived sidecar agent.** It takes commands over stdin, which avoids a slow
@@ -159,21 +188,23 @@ python -m pytest -m integration         # real experiments; fails without Docker
 - Faults affect only traffic from the target to the dependency, over IPv4 and TCP.
 - Scenarios are written by hand, including the dependency and the canary-bearing endpoint. The
   target must place `FAILFENCE_CANARY` in its protected data.
+- Discovery only sees connections that the scenarios' requests trigger, over TCP and IPv4, and
+  attributes them by sending one request at a time.
 - Severity comes from the scenario's policy; it is not computed.
 
 ## Measured results
 
-Full matrix on 2026-12-30 (one Windows 11 laptop, Docker Desktop, 10 stacks in parallel):
-30 experiments with 2 warm and 2 cold trials each, 120 trials in total.
+Full matrix on 2026-12-30 (one Windows 11 laptop, Docker Desktop, 8 stacks in parallel):
+34 experiments with 2 warm and 2 cold trials each, 136 trials in total.
 
 | Metric | Result |
 |---|---|
-| Planted weaknesses given the correct verdict | 16 of 16 (14 fail-open, 2 stale grant) |
-| Secure configurations wrongly reported | 0 of 14 |
-| Inconclusive or failed trials | 0 of 120 |
-| Mean time per trial / total time | 30 s / 6 min 9 s |
+| Planted weaknesses given the correct verdict | 18 of 18 (16 fail-open, 2 stale grant) |
+| Secure configurations wrongly reported | 0 of 16 |
+| Inconclusive or failed trials | 0 of 136 |
+| Mean time per trial / total time | 29 s / 8 min 19 s |
 
-To repeat it: `python -m failfence run (Get-ChildItem scenarios/*.yaml) --trials 2 --parallel 10`
+To repeat it: `python -m failfence run (Get-ChildItem scenarios/*.yaml) --trials 2 --parallel 8`
 
 ## Troubleshooting on Windows
 
@@ -187,6 +218,6 @@ To repeat it: `python -m failfence run (Get-ChildItem scenarios/*.yaml) --trials
 1. **Foundation and MVP (done)**
 2. **Policy-service and Redis failures, latency, packet loss and timeouts (done)**
 3. **Cache-aware verdicts, finding triage and stronger reproducibility (done)**
-4. Dependency discovery and service graph
+4. **Dependency discovery and service graph (done)**
 5. FastAPI backend, SQLite history and React dashboard
 6. Evaluation against open-source applications

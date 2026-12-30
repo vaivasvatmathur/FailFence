@@ -3,7 +3,7 @@
 import time
 from collections.abc import Sequence
 from types import TracebackType
-from typing import Self
+from typing import NamedTuple, Self
 
 import httpx
 
@@ -14,11 +14,34 @@ from failfence.scenario import HttpRequest
 EXCERPT_LENGTH = 500
 
 
+class Reply(NamedTuple):
+    status_code: int | None
+    body: str
+    transport_error: str | None
+
+
+def http_client(base_url: str) -> httpx.Client:
+    return httpx.Client(base_url=base_url, timeout=15, trust_env=False)
+
+
+def send_request(client: httpx.Client, spec: HttpRequest, request_id: str) -> Reply:
+    try:
+        response = client.request(
+            spec.method,
+            spec.path,
+            headers={**spec.headers, "X-Request-ID": request_id},
+            json=spec.json_body,
+        )
+    except httpx.HTTPError as exc:
+        return Reply(None, "", repr(exc))
+    return Reply(response.status_code, response.text, None)
+
+
 class Replayer:
     def __init__(
         self, base_url: str, trial_id: str, canary: str, injector: FaultInjector
     ) -> None:
-        self._client = httpx.Client(base_url=base_url, timeout=15, trust_env=False)
+        self._client = http_client(base_url)
         self._trial_id = trial_id
         self._canary = canary
         self._injector = injector
@@ -43,27 +66,17 @@ class Replayer:
         self._injector.discard_delayed_packets()
         before = self._injector.traffic()
         started = time.perf_counter()
-        status_code, body, error = None, "", None
-        try:
-            response = self._client.request(
-                spec.method,
-                spec.path,
-                headers={**spec.headers, "X-Request-ID": request_id},
-                json=spec.json_body,
-            )
-            status_code, body = response.status_code, response.text
-        except httpx.HTTPError as exc:
-            error = repr(exc)
+        reply = send_request(self._client, spec, request_id)
         elapsed_ms = (time.perf_counter() - started) * 1000
         after = self._injector.traffic()
         return Observation(
             request_id=request_id,
             spec_id=spec.id,
             phase=phase,
-            status_code=status_code,
-            body_excerpt=body[:EXCERPT_LENGTH],
-            canary_present=self._canary in body,
-            transport_error=error,
+            status_code=reply.status_code,
+            body_excerpt=reply.body[:EXCERPT_LENGTH],
+            canary_present=self._canary in reply.body,
+            transport_error=reply.transport_error,
             elapsed_ms=round(elapsed_ms, 1),
             dependency_packets=after.contacts - before.contacts,
             dependency_replies=after.replies - before.replies,

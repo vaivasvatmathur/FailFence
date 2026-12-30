@@ -37,6 +37,12 @@ services:
   auth-service:
     image: failfence/auth-service:dev
     build: ./targets/auth_service
+    environment:
+      REDIS_URL: redis://redis:6379/1
+      REVOCATION_FAILURE_MODE_ALLOW: ${REVOCATION_FAILURE_MODE_ALLOW:-false}
+    depends_on:
+      redis:
+        condition: service_healthy
     labels:
       com.failfence.target: "true"
     networks: [backend]
@@ -50,7 +56,7 @@ services:
     networks: [backend]
     healthcheck: *healthcheck
 
-  # Rate-limit counters only. In memory, so they disappear with the stack.
+  # Attempt counters (db 0) and revoked tokens (db 1). In memory, so they disappear with the stack.
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]

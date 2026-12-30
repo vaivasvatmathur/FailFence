@@ -111,7 +111,9 @@ class FaultInjector:
     def __init__(
         self, stack: TargetStack, target: dict[str, Any], dependency: dict[str, Any], port: int
     ) -> None:
-        self._sidecar = Sidecar(f"{stack.project}-injector", target["Id"])
+        self._sidecar = Sidecar(
+            f"{stack.project}-injector", target["Id"], ("NET_ADMIN", "NET_RAW")
+        )
         self._address = str(ipaddress.IPv4Address(shared_network_address(target, dependency)))
         self._port = str(port)
         self._delay_ms: int | None = None

@@ -42,7 +42,7 @@ def fingerprint(scenario: Scenario, kind: Classification, probe: str) -> str:
     The kind is included, so accepting a stale grant never covers a later fail-open.
     """
     identity = (
-        scenario.source_id, scenario.target.service, scenario.dependency.service, kind, probe
+        scenario.source_id, scenario.caller, scenario.dependency.service, kind, probe
     )
     return hashlib.sha256("|".join(identity).encode()).hexdigest()[:12]
 
@@ -65,20 +65,23 @@ def _build(
         if verdict.spec_id == result.spec_id and verdict.outcome is Outcome.GRANTED
     )
     service, dependency = scenario.target.service, scenario.dependency.service
+    title = _TITLES[kind].format(service=service, dependency=dependency)
+    if scenario.caller != service:
+        title += f" for {scenario.caller}"
     identifier = fingerprint(scenario, kind, result.spec_id)
     status, note = triage_status(kind, scenario.policy, triage.root.get(identifier), today)
     return Finding(
         fingerprint=identifier,
         kind=kind,
-        title=_TITLES[kind].format(service=service, dependency=dependency),
+        title=title,
         severity=scenario.policy.severity,
         triage=status,
         triage_note=note,
-        affected_service=service,
+        affected_service=scenario.caller,
         failed_dependency=dependency,
         fault=(
             f"{describe_fault(scenario.fault)} on "
-            f"{service} -> {dependency}:{scenario.dependency.port}"
+            f"{scenario.caller} -> {dependency}:{scenario.dependency.port}"
         ),
         probe=result.spec_id,
         behaviour={

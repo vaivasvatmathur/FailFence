@@ -18,9 +18,10 @@ REPLY_TIMEOUT_SECONDS = 60
 
 
 class Sidecar:
-    def __init__(self, name: str, target_id: str) -> None:
+    def __init__(self, name: str, target_id: str, capabilities: tuple[str, ...]) -> None:
         self._name = name
         self._target_id = target_id
+        self._capabilities = [f"--cap-add={capability}" for capability in capabilities]
         self._process: subprocess.Popen[str] | None = None
         self._stderr = tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace")
 
@@ -30,7 +31,7 @@ class Sidecar:
                 [
                     "docker", "run", "--interactive", "--rm", "--name", self._name,
                     "--network", f"container:{self._target_id}",
-                    "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW",
+                    "--cap-drop", "ALL", *self._capabilities,
                     "--security-opt", "no-new-privileges",
                     INJECTOR_IMAGE,
                 ],

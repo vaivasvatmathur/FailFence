@@ -10,7 +10,6 @@ then cannot come from a cached decision.
 import logging
 import secrets
 import time
-from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from importlib.metadata import version
@@ -27,7 +26,7 @@ from failfence.injector import FaultInjector
 from failfence.models import CacheState, Experiment, Phase, Trial
 from failfence.oracle import aggregate, judge_trial
 from failfence.replayer import Replayer
-from failfence.scenario import Scenario, SetupRequest
+from failfence.scenario import Scenario, repeated
 from failfence.triage import TriageLog
 
 logger = logging.getLogger(__name__)
@@ -110,7 +109,7 @@ def run_trial(
 
 
 def _execute_phases(scenario: Scenario, stack: TargetStack, trial: Trial, number: int) -> None:
-    target = stack.container(scenario.target.service)
+    caller = stack.container(scenario.caller)
     dependency = stack.container(scenario.dependency.service)
     trial.images = stack.images()
     base_url = stack.base_url(scenario.target.service, scenario.target.port)
@@ -118,12 +117,12 @@ def _execute_phases(scenario: Scenario, stack: TargetStack, trial: Trial, number
     warm = trial.cache_state is CacheState.WARM
 
     with (
-        FaultInjector(stack, target, dependency, scenario.dependency.port) as injector,
+        FaultInjector(stack, caller, dependency, scenario.dependency.port) as injector,
         Replayer(base_url, trial.trial_id, trial.canary, injector) as replayer,
     ):
         if warm:
-            trial.observations += replayer.send_all(_repeated(scenario.warmup), Phase.WARMUP)
-        trial.observations += replayer.send_all(_repeated(scenario.setup), Phase.SETUP)
+            trial.observations += replayer.send_all(repeated(scenario.warmup), Phase.WARMUP)
+        trial.observations += replayer.send_all(repeated(scenario.setup), Phase.SETUP)
 
         evidence.before = injector.probe()
         if warm:
@@ -141,11 +140,3 @@ def _execute_phases(scenario: Scenario, stack: TargetStack, trial: Trial, number
 
         evidence.after = injector.probe()
         trial.observations += replayer.send_all(scenario.requests, Phase.RECOVERY)
-
-
-def _repeated(requests: Sequence[SetupRequest]) -> list[SetupRequest]:
-    return [
-        request.model_copy(update={"id": f"{request.id}-{attempt}"})
-        for request in requests
-        for attempt in range(1, request.repeat + 1)
-    ]

@@ -25,7 +25,7 @@ def raw(scenarios_dir: Path) -> dict:
 
 def test_all_shipped_scenarios_load(scenarios_dir):
     paths = list(scenarios_dir.glob("*.yaml"))
-    assert len(paths) == 9
+    assert len(paths) == 11
     for path in paths:
         scenarios = load_scenarios(path)
         assert {s.source_id for s in scenarios} == {path.stem}

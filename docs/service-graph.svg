@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 964 356" width="964" height="356" style="max-width:100%;height:auto" role="img" aria-label="Service graph">
+<style>
+.bg{fill:#ffffff}.box{fill:#f3f5f8;stroke:#5b6675;stroke-width:1.5}.entry{fill:#dfe9fb;stroke:#2a5bb8}
+text{font:600 13px system-ui,sans-serif;fill:#1a2230;text-anchor:middle}
+.port,.legend{font-weight:400;font-size:12px}.legend{text-anchor:start}
+.halo{stroke:#ffffff;stroke-width:5;stroke-linejoin:round;paint-order:stroke}
+path{fill:none;stroke-width:2}.tested{stroke:#1f7a4d}.untested{stroke:#b3261e}
+.unobserved{stroke:#7a8494;stroke-dasharray:6 5}.request{stroke:#5b6675}
+</style>
+<defs>
+<marker id="tested" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:#1f7a4d;stroke:none"/></marker>
+<marker id="untested" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:#b3261e;stroke:none"/></marker>
+<marker id="unobserved" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:#7a8494;stroke:none"/></marker>
+<marker id="request" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:#5b6675;stroke:none"/></marker>
+</defs>
+<rect class="bg" width="964" height="356"/>
+<path class="request" d="M202 156.0C277.0 156.0 277.0 156.0 352 156.0" marker-end="url(#request)"/>
+<path class="tested" d="M842 56.0C932 56.0 932 256.0 842 256.0" marker-end="url(#tested)"/>
+<path class="tested" d="M522 156.0C597.0 156.0 597.0 56.0 672 56.0" marker-end="url(#tested)"/>
+<path class="tested" d="M522 156.0C597.0 156.0 597.0 156.0 672 156.0" marker-end="url(#tested)"/>
+<path class="tested" d="M522 156.0C597.0 156.0 597.0 256.0 672 256.0" marker-end="url(#tested)"/>
+<rect class="box" x="32" y="132.0" width="170" height="48" rx="6"/><text x="117.0" y="161.0">client</text>
+<rect class="box entry" x="352" y="132.0" width="170" height="48" rx="6"/><text x="437.0" y="161.0">documents-api</text>
+<rect class="box" x="672" y="32.0" width="170" height="48" rx="6"/><text x="757.0" y="61.0">auth-service</text>
+<rect class="box" x="672" y="132.0" width="170" height="48" rx="6"/><text x="757.0" y="161.0">policy-service</text>
+<rect class="box" x="672" y="232.0" width="170" height="48" rx="6"/><text x="757.0" y="261.0">redis</text>
+<text class="port halo" x="277" y="160">HTTP</text>
+<text class="port halo" x="910" y="160">6379</text>
+<text class="port halo" x="597" y="110">9000</text>
+<text class="port halo" x="597" y="160">9100</text>
+<text class="port halo" x="597" y="210">6379</text>
+<path class="tested" d="M32 332.0h28"/><text class="legend" x="68" y="336.0">Observed, fault-tested</text>
+<path class="untested" d="M232 332.0h28"/><text class="legend" x="268" y="336.0">Observed, not tested</text>
+<path class="unobserved" d="M432 332.0h28"/><text class="legend" x="468" y="336.0">Not observed</text>
+</svg>
