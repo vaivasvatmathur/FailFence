@@ -91,7 +91,11 @@ python -m failfence discover (Get-ChildItem scenarios/*.yaml)
 ```
 
 This runs the requests without faults and writes the map to `reports/graph/` as SVG, Markdown and
-JSON. It compares three things and warns about connections that are used but never tested:
+JSON. For the sample app:
+
+![Service graph of the sample app](service-graph.svg)
+
+It compares three things and warns about connections that are used but never tested:
 
 - what the Compose file says
 - what a packet capture in each container sees

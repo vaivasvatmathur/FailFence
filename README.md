@@ -10,9 +10,9 @@ FailFence breaks things on purpose to find out. It starts your app in Docker, cu
 security dependency (auth, a policy service, Redis), sends the same requests again, and checks
 whether protected data leaks.
 
-![Service graph of the sample application](docs/service-graph.svg)
+![Dashboard board with a verdict for every scenario and fault of the sample app](docs/images/board.png)
 
-*The sample app's services, as mapped by FailFence.*
+*Results for the sample app. The unsafe settings are there on purpose.*
 
 ## What it does
 
@@ -74,7 +74,15 @@ Then open http://127.0.0.1:8700. You get:
 - **History:** every experiment so far, trial by trial
 - **Service map:** which services each request touches, step by step
 
-It shows the sample app and everything in `evaluation/`. To test something else, point it at a folder
+A finding shows what leaked and the command to see it again:
+
+![A finding: a forged token gets HTTP 200 while the auth service is failing, and HTTP 401 afterwards](docs/images/finding.png)
+
+The service map is built from real network traffic:
+
+![Service map: documents-api calls auth-service, policy-service and redis, and auth-service calls redis](docs/images/map.png)
+
+The dashboard includes the sample app and everything in `evaluation/`. To test something else, point it at a folder
 with a Compose file and a `scenarios` folder: `python -m failfence serve --target path/to/folder`.
 
 Command-line runs show up here as well. Older reports can be added with `python -m failfence import`.
