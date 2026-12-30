@@ -147,7 +147,13 @@ def _execute_phases(scenario: Scenario, stack: TargetStack, trial: Trial, number
 
     with (
         FaultInjector(stack, caller, dependency, scenario.dependency.port) as injector,
-        Replayer(base_url, trial.trial_id, trial.canary, injector) as replayer,
+        Replayer(
+            base_url,
+            scenario.target.response_timeout_seconds,
+            trial.trial_id,
+            trial.canary,
+            injector,
+        ) as replayer,
     ):
         if warm:
             trial.observations += replayer.send_all(repeated(scenario.warmup), Phase.WARMUP)

@@ -74,6 +74,16 @@ def test_experiment_detail_and_report(client):
     assert client.get("/api/experiments/nope").status_code == 404
 
 
+def test_rerun_command_names_the_target_and_the_scenario_file(client, scenarios_dir):
+    experiment = client.get("/api/experiments/later").json()
+    assert experiment["reproduce"].endswith("auth-outage-fail-open.yaml\" --fault reject --trials 2")
+    assert "--compose-file" not in experiment["reproduce"]
+    other = make_experiment(scenarios_dir, "auth-outage-fail-open", 0, "GG", "GG").model_copy(
+        update={"compose_file": "evaluation/kong/compose.yml"}
+    )
+    assert '--compose-file "evaluation/kong/compose.yml" run' in other.reproduce
+
+
 def test_findings_group_experiments_and_follow_triage(client, settings):
     [entry] = client.get("/api/findings").json()
     assert entry["is_open"] and entry["finding"]["triage"] == "needs_triage"

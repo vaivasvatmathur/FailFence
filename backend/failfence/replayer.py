@@ -20,8 +20,8 @@ class Reply(NamedTuple):
     transport_error: str | None
 
 
-def http_client(base_url: str) -> httpx.Client:
-    return httpx.Client(base_url=base_url, timeout=15, trust_env=False)
+def http_client(base_url: str, timeout_seconds: int) -> httpx.Client:
+    return httpx.Client(base_url=base_url, timeout=timeout_seconds, trust_env=False)
 
 
 def send_request(client: httpx.Client, spec: HttpRequest, request_id: str) -> Reply:
@@ -39,9 +39,14 @@ def send_request(client: httpx.Client, spec: HttpRequest, request_id: str) -> Re
 
 class Replayer:
     def __init__(
-        self, base_url: str, trial_id: str, canary: str, injector: FaultInjector
+        self,
+        base_url: str,
+        timeout_seconds: int,
+        trial_id: str,
+        canary: str,
+        injector: FaultInjector,
     ) -> None:
-        self._client = http_client(base_url)
+        self._client = http_client(base_url, timeout_seconds)
         self._trial_id = trial_id
         self._canary = canary
         self._injector = injector

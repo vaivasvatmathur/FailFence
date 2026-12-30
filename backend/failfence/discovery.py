@@ -55,7 +55,8 @@ def _observe(
     try:
         stack.up()
         base_url = stack.base_url(scenario.target.service, scenario.target.port)
-        with StackObserver(stack) as observer, http_client(base_url) as client:
+        timeout = scenario.target.response_timeout_seconds
+        with StackObserver(stack) as observer, http_client(base_url, timeout) as client:
             with observer.record() as idle:
                 time.sleep(IDLE_SECONDS)
             requests: list[HttpRequest] = [

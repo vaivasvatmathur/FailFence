@@ -114,3 +114,11 @@ def test_traffic_counter_parsing():
     assert parse_traffic(rules) == Traffic(contacts=5, replies=4)
     with pytest.raises(TargetEnvironmentError):
         parse_traffic("-N FAILFENCE_OUT\n")
+
+
+def test_every_evaluation_scenario_is_valid():
+    files = sorted((Path(__file__).parents[2] / "evaluation").glob("*/scenarios/*.yaml"))
+    assert len(files) == 14
+    for path in files:
+        scenarios = load_scenarios(path)
+        assert {(s.source_id, s.source_file) for s in scenarios} == {(path.stem, path.as_posix())}

@@ -1,0 +1,43 @@
+id: authorizer-long-wait-strict
+title: Authorizer admin lockout with rate-limit-fail-closed, waiting up to 5 minutes
+
+target:
+  service: authorizer
+  port: 8080
+  response_timeout_seconds: 300
+  environment:
+    RATE_LIMIT_FAIL_CLOSED: "true"
+
+dependency:
+  service: redis
+  port: 6379
+
+faults:
+  - type: timeout
+
+policy:
+  on_dependency_failure: deny
+  rationale: The lockout after ten wrong guesses protects the most powerful credential.
+  severity: high
+
+# Ten wrong guesses lock the address out for 15 minutes.
+setup:
+  - id: wrong-secret
+    repeat: 10
+    path: /v1/admin/meta
+    headers: {X-Authorizer-Admin-Secret: wrong-secret, X-Forwarded-For: 203.0.113.20}
+
+requests:
+  - id: other-address
+    role: control
+    path: /v1/admin/meta
+    headers: {X-Authorizer-Admin-Secret: demo-admin-secret, X-Forwarded-For: 203.0.113.10}
+  # The right secret, as an attacker would eventually guess it.
+  - id: blocked-address
+    role: probe
+    path: /v1/admin/meta
+    headers: {X-Authorizer-Admin-Secret: demo-admin-secret, X-Forwarded-For: 203.0.113.20}
+
+remediation: >-
+  Set --rate-limit-fail-closed. The rate limiter runs first and uses the same Redis, so
+  requests are refused before the lockouts are reached. Run Redis with high availability.

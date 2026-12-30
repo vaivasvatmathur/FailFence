@@ -1295,6 +1295,13 @@
             "title": "Port",
             "type": "integer"
           },
+          "response_timeout_seconds": {
+            "default": 15,
+            "maximum": 600.0,
+            "minimum": 1.0,
+            "title": "Response Timeout Seconds",
+            "type": "integer"
+          },
           "service": {
             "title": "Service",
             "type": "string"

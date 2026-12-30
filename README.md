@@ -6,8 +6,9 @@ deny when a security dependency, such as an authentication service, becomes unav
 It breaks the dependency in a disposable local environment, replays requests, and reports a
 finding only when protected data was demonstrably released because of the fault.
 
-**Status: Phase 5.** A local dashboard and command-line interface over four fault types, cache-aware
-verdicts, finding triage, and dependency discovery. See [Roadmap](#roadmap).
+**Status: Phase 6.** A local dashboard and command-line interface over four fault types, cache-aware
+verdicts, finding triage and dependency discovery, [evaluated on Kong, APISIX and
+Authorizer](evaluation/README.md). See [Roadmap](#roadmap).
 
 ## Quick start
 
@@ -252,4 +253,4 @@ To repeat it: `python -m failfence run (Get-ChildItem scenarios/*.yaml) --trials
 3. **Cache-aware verdicts, finding triage and stronger reproducibility (done)**
 4. **Dependency discovery and service graph (done)**
 5. **FastAPI backend, SQLite history and React dashboard (done)**
-6. Evaluation against open-source applications
+6. **[Evaluation on Kong, APISIX and Authorizer](evaluation/README.md) (done)**

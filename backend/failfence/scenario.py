@@ -23,6 +23,8 @@ class Target(_Strict):
     service: str
     port: int = Port
     environment: dict[str, str] = {}
+    # How long to wait for a response before recording that there was none.
+    response_timeout_seconds: int = Field(default=15, ge=1, le=600)
 
 
 class Dependency(_Strict):

@@ -758,6 +758,11 @@ export interface components {
             };
             /** Port */
             port: number;
+            /**
+             * Response Timeout Seconds
+             * @default 15
+             */
+            response_timeout_seconds: number;
             /** Service */
             service: string;
         };
