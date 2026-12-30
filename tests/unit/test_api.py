@@ -16,6 +16,7 @@ from failfence.findings import build_findings
 from failfence.graph import ServiceGraph
 from failfence.models import CacheState, Experiment
 from failfence.oracle import aggregate
+from failfence.paths import short_path
 from failfence.scenario import load_scenarios
 from failfence.store import Store
 from failfence.targets import TargetError, load_targets
@@ -86,6 +87,21 @@ def test_rerun_command_names_the_target_and_the_scenario_file(client, scenarios_
         update={"compose_file": "evaluation/kong/compose.yml"}
     )
     assert '--compose-file "evaluation/kong/compose.yml" run' in other.reproduce
+
+
+def test_rerun_command_has_no_full_paths(scenarios_dir, tmp_path):
+    experiment = make_experiment(scenarios_dir, "auth-outage-fail-open", 0, "GG", "GG")
+    source = scenarios_dir.resolve() / "auth-outage-fail-open.yaml"
+    old = experiment.model_copy(
+        update={
+            "compose_file": (ROOT / "evaluation" / "kong" / "compose.yml").as_posix(),
+            "scenario": experiment.scenario.model_copy(update={"source_file": source.as_posix()}),
+        }
+    )
+    assert ROOT.as_posix() not in old.reproduce
+    assert '"evaluation/kong/compose.yml" run "scenarios/auth-outage-fail-open.yaml"' in old.reproduce
+    # Outside the project there is no short form that would still work.
+    assert short_path(tmp_path) == tmp_path
 
 
 def test_findings_group_experiments_and_follow_triage(client, settings):

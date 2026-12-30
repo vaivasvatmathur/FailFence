@@ -3,9 +3,11 @@
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
+from pathlib import Path
 
 from pydantic import BaseModel, computed_field
 
+from failfence.paths import short_path
 from failfence.scenario import Scenario
 
 DEFAULT_COMPOSE_FILE = "docker-compose.yml"
@@ -189,10 +191,11 @@ class Experiment(BaseModel):
     @property
     def reproduce(self) -> str:
         """The command that repeats this experiment."""
-        target = ""
-        if self.compose_file != DEFAULT_COMPOSE_FILE:
-            target = f'--compose-file "{self.compose_file}" '
-        file = self.scenario.source_file or f"scenarios/{self.scenario.source_id}.yaml"
+        # Older results can still contain full paths.
+        compose_file = short_path(Path(self.compose_file)).as_posix()
+        target = "" if compose_file == DEFAULT_COMPOSE_FILE else f'--compose-file "{compose_file}" '
+        source = self.scenario.source_file or f"scenarios/{self.scenario.source_id}.yaml"
+        file = short_path(Path(source)).as_posix()
         trials = max(Counter(trial.cache_state for trial in self.trials).values(), default=1)
         return (
             f'python -m failfence {target}run "{file}" '

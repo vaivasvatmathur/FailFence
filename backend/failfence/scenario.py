@@ -11,6 +11,8 @@ from typing import Annotated, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
+from failfence.paths import short_path
+
 Port = Field(ge=1, le=65535)
 Identifier = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
 
@@ -167,7 +169,7 @@ def load_scenarios(path: Path, fault_types: set[str] | None = None) -> list[Scen
         Scenario(
             id=f"{source.id}-{fault.type.replace('_', '-')}",
             source_id=source.id,
-            source_file=path.as_posix(),
+            source_file=short_path(path).as_posix(),
             fault=fault,
             **shared,
         )

@@ -15,6 +15,7 @@ from failfence.environment import (
     shared_network_address,
 )
 from failfence.injector import Traffic, parse_traffic
+from failfence.paths import short_path
 from failfence.scenario import ScenarioFile, load_scenarios
 
 
@@ -121,4 +122,4 @@ def test_every_evaluation_scenario_is_valid():
     assert len(files) == 14
     for path in files:
         scenarios = load_scenarios(path)
-        assert {(s.source_id, s.source_file) for s in scenarios} == {(path.stem, path.as_posix())}
+        assert {(s.source_id, s.source_file) for s in scenarios} == {(path.stem, short_path(path).as_posix())}

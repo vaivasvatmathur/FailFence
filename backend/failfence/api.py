@@ -30,6 +30,7 @@ from failfence.graph import ServiceGraph, layers
 from failfence.jobs import Job, JobControl, JobRunner
 from failfence.models import CacheState, Classification, Experiment, Finding
 from failfence.orchestrator import MAX_PARALLEL, RunMonitor, run_experiments
+from failfence.paths import short_path
 from failfence.report import render_markdown
 from failfence.scenario import ScenarioFile, load_scenario_file, load_scenarios
 from failfence.store import Store
@@ -120,7 +121,8 @@ def summarize(experiment: Experiment, targets: list[TargetEnvironment]) -> Exper
     return ExperimentSummary(
         experiment_id=experiment.experiment_id,
         target=next(
-            (t.name for t in targets if t.compose_file.as_posix() == experiment.compose_file), None
+            (t.name for t in targets if t.compose_file == short_path(Path(experiment.compose_file))),
+            None,
         ),
         reproduce=experiment.reproduce,
         started_at=experiment.started_at,

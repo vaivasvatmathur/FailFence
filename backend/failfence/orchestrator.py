@@ -29,6 +29,7 @@ from failfence.findings import build_findings
 from failfence.injector import FaultInjector
 from failfence.models import CacheState, Experiment, Phase, Trial
 from failfence.oracle import aggregate, judge_trial
+from failfence.paths import short_path
 from failfence.replayer import Replayer
 from failfence.scenario import Scenario, repeated
 from failfence.triage import TriageLog
@@ -93,7 +94,7 @@ def run_experiments(
                 scenario=scenario,
                 trials=completed,
                 results=results,
-                compose_file=compose_file.as_posix(),
+                compose_file=short_path(compose_file).as_posix(),
                 findings=build_findings(scenario, completed, results, triage, date.today()),
             )
 

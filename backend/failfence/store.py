@@ -12,6 +12,7 @@ from pathlib import Path
 
 from failfence.graph import ServiceGraph
 from failfence.models import Experiment
+from failfence.paths import short_path
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS experiments (
@@ -27,6 +28,10 @@ CREATE TABLE IF NOT EXISTS graphs (
     compose_file TEXT NOT NULL DEFAULT 'docker-compose.yml'
 );
 """
+
+
+def _key(compose_file: Path) -> str:
+    return short_path(compose_file).as_posix()
 
 
 class Store:
@@ -85,7 +90,7 @@ class Store:
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO graphs (created_at, document, compose_file) VALUES (?, ?, ?)",
-                (datetime.now(UTC).isoformat(), graph.model_dump_json(), compose_file.as_posix()),
+                (datetime.now(UTC).isoformat(), graph.model_dump_json(), _key(compose_file)),
             )
 
     def latest_graph(self, compose_file: Path) -> tuple[datetime, ServiceGraph] | None:
@@ -93,7 +98,7 @@ class Store:
             row = connection.execute(
                 "SELECT created_at, document FROM graphs WHERE compose_file = ? "
                 "ORDER BY id DESC LIMIT 1",
-                (compose_file.as_posix(),),
+                (_key(compose_file),),
             ).fetchone()
         if row is None:
             return None

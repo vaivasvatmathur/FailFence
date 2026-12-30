@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from failfence.paths import short_path
 from failfence.scenario import load_scenario_file
 
 COMPOSE_NAMES = ("compose.yml", "docker-compose.yml")
@@ -29,7 +30,7 @@ def load_target(folder: Path) -> TargetEnvironment:
     if compose_file is None or not (folder / "scenarios").is_dir():
         raise TargetError(f"{folder} needs a compose.yml and a scenarios folder")
     # The project folder itself is the sample application.
-    return TargetEnvironment(folder.name or SAMPLE_APP, compose_file, folder / "scenarios")
+    return TargetEnvironment(folder.name or SAMPLE_APP, short_path(compose_file), folder / "scenarios")
 
 
 def load_targets(folders: list[Path]) -> list[TargetEnvironment]:
