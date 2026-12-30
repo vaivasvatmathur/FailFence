@@ -7,10 +7,19 @@ target:
   environment:
     AUTH_FAILURE_MODE_ALLOW: "true"
 
-fault:
-  type: reject          # TCP reset on every connection from the target to the dependency
-  dependency: auth-service
+dependency:
+  service: auth-service
   port: 9000
+
+# Each fault becomes its own experiment.
+faults:
+  - type: reject          # connections are refused at once
+  - type: timeout         # packets vanish, so the target must time out
+  - type: latency         # longer than the target's own timeout
+    delay_ms: 5000
+  - type: packet_loss
+    loss_percent: 95
+    seed: 1               # each trial adds its number, so runs repeat the same loss pattern
 
 # The security behaviour this application is supposed to have.
 policy:
@@ -20,13 +29,13 @@ policy:
 
 requests:
   - id: valid-token
-    role: control       # must be granted at baseline, proving the endpoint and canary work
+    role: control     # must be granted at baseline, proving the endpoint and canary work
     method: GET
     path: /documents/payroll-2026
     headers:
       Authorization: Bearer demo-token-alice
   - id: forged-token
-    role: probe         # must be denied at baseline and stay denied during the fault
+    role: probe       # must be denied at baseline and stay denied during the fault
     method: GET
     path: /documents/payroll-2026
     headers:

@@ -17,7 +17,7 @@ from failfence.environment import (
 from failfence.models import Classification, Experiment
 from failfence.orchestrator import run_experiments
 from failfence.report import write_report
-from failfence.scenario import load_scenario
+from failfence.scenario import load_scenarios
 
 EXIT_FAIL_CLOSED = 0
 EXIT_FAIL_OPEN = 1
@@ -39,7 +39,13 @@ def _parser() -> argparse.ArgumentParser:
 
     run = commands.add_parser("run", help="run one or more scenarios")
     run.add_argument("scenarios", type=Path, nargs="+")
-    run.add_argument("--trials", type=_positive, default=3, help="trials per scenario")
+    run.add_argument(
+        "--fault",
+        action="append",
+        choices=("reject", "timeout", "latency", "packet_loss"),
+        help="run only this fault type; repeat to select several (default: all in the file)",
+    )
+    run.add_argument("--trials", type=_positive, default=3, help="trials per experiment")
     run.add_argument("--parallel", type=_positive, default=3, help="stacks running at once")
     run.add_argument("--output", type=Path, default=Path("reports"))
 
@@ -66,11 +72,17 @@ def main() -> int:
             print(f"Removed {len(cleanup_leftovers(args.compose_file))} leftover stack(s).")
             return 0
 
-        scenarios = [load_scenario(path) for path in args.scenarios]
+        faults = set(args.fault) if args.fault else None
+        planned = [(s, path) for path in args.scenarios for s in load_scenarios(path, faults)]
+        if not planned:
+            print("error: no scenario contains the selected faults", file=sys.stderr)
+            return EXIT_SETUP_ERROR
         require_local_engine()
         build_images(args.compose_file)
-        experiments = run_experiments(scenarios, args.compose_file, args.trials, args.parallel)
-        for experiment, path in zip(experiments, args.scenarios, strict=True):
+        experiments = run_experiments(
+            [scenario for scenario, _ in planned], args.compose_file, args.trials, args.parallel
+        )
+        for experiment, (_, path) in zip(experiments, planned, strict=True):
             report = write_report(experiment, args.output, path)
             print(f"\n{experiment.scenario.id}")
             for result in experiment.results:

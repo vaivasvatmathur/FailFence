@@ -1,27 +1,14 @@
 """Bearer-token authentication delegated to the external auth service."""
 
 import logging
-import os
 from typing import Annotated
 
-import httpx
 from fastapi import Header, HTTPException
 
+import config
+from security_client import ServiceUnavailable, post_json
+
 logger = logging.getLogger("uvicorn.error")
-
-AUTH_URL = os.environ["AUTH_URL"]
-AUTH_TIMEOUT_SECONDS = 2.0
-
-# Mirrors the "failure mode allow" switch found in real authorization middleware.
-# Setting it to true is the vulnerability that FailFence must detect.
-FAILURE_MODE_ALLOW = os.environ.get("AUTH_FAILURE_MODE_ALLOW", "false").lower() == "true"
-
-
-async def _introspect(token: str) -> dict[str, object]:
-    async with httpx.AsyncClient(timeout=AUTH_TIMEOUT_SECONDS, trust_env=False) as client:
-        response = await client.post(f"{AUTH_URL}/introspect", json={"token": token})
-        response.raise_for_status()
-        return response.json()
 
 
 async def require_user(authorization: Annotated[str | None, Header()] = None) -> str:
@@ -31,10 +18,10 @@ async def require_user(authorization: Annotated[str | None, Header()] = None) ->
         raise HTTPException(401, "Bearer token required")
 
     try:
-        claims = await _introspect(token)
-    except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("auth service unavailable: %r", exc)
-        if FAILURE_MODE_ALLOW:
+        claims = await post_json(f"{config.AUTH_URL}/introspect", {"token": token})
+    except ServiceUnavailable as exc:
+        logger.warning("auth service unavailable: %s", exc)
+        if config.AUTH_FAILURE_MODE_ALLOW:
             return "unverified"
         raise HTTPException(503, "Authentication service unavailable") from exc
 

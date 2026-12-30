@@ -28,7 +28,7 @@ def run_experiments(
         for scenario in scenarios:
             experiment_id = secrets.token_hex(4)
             futures = [
-                pool.submit(run_trial, scenario, compose_file, f"{experiment_id}-t{number}")
+                pool.submit(run_trial, scenario, compose_file, experiment_id, number)
                 for number in range(1, trials + 1)
             ]
             pending.append((experiment_id, scenario, futures))
@@ -50,7 +50,10 @@ def run_experiments(
     return experiments
 
 
-def run_trial(scenario: Scenario, compose_file: Path, trial_id: str) -> Trial:
+def run_trial(
+    scenario: Scenario, compose_file: Path, experiment_id: str, number: int
+) -> Trial:
+    trial_id = f"{experiment_id}-t{number}"
     started = time.perf_counter()
     # A new canary per trial means released data cannot come from an earlier run.
     trial = Trial(trial_id=trial_id, canary=f"ffc-{secrets.token_hex(16)}")
@@ -63,7 +66,7 @@ def run_trial(scenario: Scenario, compose_file: Path, trial_id: str) -> Trial:
     try:
         try:
             stack.up()
-            _execute_phases(scenario, stack, trial)
+            _execute_phases(scenario, stack, trial, number)
         finally:
             stack.down()
     except TargetEnvironmentError as exc:
@@ -77,27 +80,36 @@ def run_trial(scenario: Scenario, compose_file: Path, trial_id: str) -> Trial:
     return trial
 
 
-def _execute_phases(scenario: Scenario, stack: TargetStack, trial: Trial) -> None:
+def _execute_phases(scenario: Scenario, stack: TargetStack, trial: Trial, number: int) -> None:
     target = stack.container(scenario.target.service)
-    dependency = stack.container(scenario.fault.dependency)
+    dependency = stack.container(scenario.dependency.service)
     trial.target_image = target["Image"]
     base_url = stack.base_url(scenario.target.service, scenario.target.port)
     evidence = trial.fault_evidence
 
     with (
-        FaultInjector(stack, target, dependency, scenario.fault.port) as injector,
-        Replayer(base_url, trial.trial_id, trial.canary, injector.contact_packets) as replayer,
+        FaultInjector(stack, target, dependency, scenario.dependency.port) as injector,
+        Replayer(base_url, trial.trial_id, trial.canary, injector) as replayer,
     ):
-        evidence.reachable_before = injector.dependency_reachable()
+        setup = [
+            request.model_copy(update={"id": f"{request.id}-{attempt}"})
+            for request in scenario.setup
+            for attempt in range(1, request.repeat + 1)
+        ]
+        trial.observations += replayer.send_all(setup, Phase.SETUP)
+
+        evidence.before = injector.probe()
         trial.observations += replayer.send_all(scenario.requests, Phase.BASELINE)
 
-        injector.inject()
+        injector.inject(scenario.fault, number)
         try:
-            evidence.reachable_at_fault_start = injector.dependency_reachable()
+            evidence.at_fault_start = injector.probe()
             trial.observations += replayer.send_all(scenario.requests, Phase.FAULT)
-            evidence.reachable_at_fault_end = injector.dependency_reachable()
+            evidence.at_fault_end = injector.probe()
+            if scenario.fault.type == "packet_loss":
+                evidence.packets_lost = injector.packets_lost()
         finally:
             injector.remove()
 
-        evidence.reachable_after = injector.dependency_reachable()
+        evidence.after = injector.probe()
         trial.observations += replayer.send_all(scenario.requests, Phase.RECOVERY)

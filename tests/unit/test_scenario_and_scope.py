@@ -14,8 +14,8 @@ from failfence.environment import (
     require_local_engine,
     shared_network_address,
 )
-from failfence.injector import parse_contact_packets
-from failfence.scenario import Scenario, load_scenario
+from failfence.injector import Traffic, parse_traffic
+from failfence.scenario import ScenarioFile, load_scenarios
 
 
 @pytest.fixture
@@ -25,21 +25,39 @@ def raw(scenarios_dir: Path) -> dict:
 
 def test_all_shipped_scenarios_load(scenarios_dir):
     paths = list(scenarios_dir.glob("*.yaml"))
-    assert len(paths) >= 2
+    assert len(paths) == 6
     for path in paths:
-        assert load_scenario(path).id == path.stem
+        scenarios = load_scenarios(path)
+        assert [s.id for s in scenarios] == [
+            f"{path.stem}-{fault}" for fault in ("reject", "timeout", "latency", "packet-loss")
+        ]
+
+
+def test_faults_can_be_filtered(scenarios_dir):
+    path = scenarios_dir / "redis-outage-fail-open.yaml"
+    assert [s.fault.type for s in load_scenarios(path, {"timeout"})] == ["timeout"]
 
 
 def test_scenario_requires_a_control(raw):
     raw["requests"] = [r for r in raw["requests"] if r["role"] == "probe"]
     with pytest.raises(ValidationError, match="at least one control"):
-        Scenario.model_validate(raw)
+        ScenarioFile.model_validate(raw)
 
 
-def test_scenario_rejects_unknown_fault(raw):
-    raw["fault"]["type"] = "meteor"
+@pytest.mark.parametrize(
+    "faults",
+    [
+        [],
+        [{"type": "meteor"}],
+        [{"type": "latency"}],
+        [{"type": "packet_loss", "loss_percent": 100, "seed": 1}],
+        [{"type": "reject"}, {"type": "reject"}],
+    ],
+)
+def test_scenario_rejects_invalid_faults(raw, faults):
+    raw["faults"] = faults
     with pytest.raises(ValidationError):
-        Scenario.model_validate(raw)
+        ScenarioFile.model_validate(raw)
 
 
 def container(project: str, label: str | None, networks: dict[str, str]) -> dict:
@@ -80,16 +98,20 @@ def test_shared_network_address():
         shared_network_address(target, container("p", "true", {"elsewhere": "172.22.0.2"}))
 
 
-def test_packet_counter_parsing():
+def test_traffic_counter_parsing():
+    rule = "-p tcp -m tcp"
     rules = (
-        "-N FAILFENCE -c 0 0\n"
-        "-A FAILFENCE -d 172.21.0.2/32 -p tcp -m tcp --dport 9000 "
+        "-P OUTPUT ACCEPT -c 90 9000\n"
+        "-N FAILFENCE_OUT\n"
+        "-A OUTPUT -c 90 9000 -j FAILFENCE_OUT\n"
+        f"-A FAILFENCE_IN -s 10.0.0.2/32 {rule} --sport 9000 --tcp-flags PSH PSH -c 4 800\n"
+        f"-A FAILFENCE_OUT -d 10.0.0.2/32 {rule} --dport 9000 "
         "--tcp-flags FIN,SYN,RST,ACK SYN -c 2 120\n"
-        "-A FAILFENCE -d 172.21.0.2/32 -p tcp -m tcp --dport 9000 "
-        "--tcp-flags PSH PSH -c 3 700\n"
-        "-A FAILFENCE -d 172.21.0.2/32 -p tcp -m tcp --dport 9000 -c 9 900 "
+        f"-A FAILFENCE_OUT -d 10.0.0.2/32 {rule} --dport 9000 --tcp-flags PSH PSH "
+        "-m owner --socket-exists -c 3 700\n"
+        f"-A FAILFENCE_OUT -d 10.0.0.2/32 {rule} --dport 9000 -c 9 900 "
         "-j REJECT --reject-with tcp-reset\n"
     )
-    assert parse_contact_packets(rules) == 5
+    assert parse_traffic(rules) == Traffic(contacts=5, replies=4)
     with pytest.raises(TargetEnvironmentError):
-        parse_contact_packets("-N FAILFENCE\n")
+        parse_traffic("-N FAILFENCE_OUT\n")

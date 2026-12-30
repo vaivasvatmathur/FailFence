@@ -60,6 +60,7 @@ class TargetStack:
         self.project = project
         self._compose_file = compose_file
         self._environment = environment
+        self._containers: list[dict[str, Any]] | None = None
 
     def _compose(self, *args: str) -> str:
         return docker(
@@ -71,22 +72,34 @@ class TargetStack:
         self._compose("up", "--detach", "--no-build", "--wait", "--wait-timeout", "60")
 
     def down(self) -> None:
-        self._compose("down", "--volumes", "--remove-orphans", "--timeout", "2")
+        # The stack is disposable, so there is no reason to wait for a graceful stop.
+        self._compose("down", "--volumes", "--remove-orphans", "--timeout", "0")
 
     def base_url(self, service: str, port: int) -> str:
-        address = self._compose("port", service, str(port))
-        if not address.startswith("127.0.0.1:"):
-            raise TargetEnvironmentError(f"{service} is not published on loopback only: {address!r}")
-        return f"http://{address}"
+        bindings = self.container(service)["NetworkSettings"]["Ports"].get(f"{port}/tcp") or []
+        if [binding["HostIp"] for binding in bindings] != ["127.0.0.1"]:
+            raise TargetEnvironmentError(f"{service} is not published on loopback only: {bindings}")
+        return f"http://127.0.0.1:{bindings[0]['HostPort']}"
 
     def container(self, service: str) -> dict[str, Any]:
-        """Inspect a service's container after checking that it belongs to this stack."""
-        container_id = self._compose("ps", "--quiet", service)
-        if not container_id or "\n" in container_id:
+        """Return a service's container details after checking that it is in scope."""
+        matches = [
+            details
+            for details in self._inspect_all()
+            if details["Config"]["Labels"].get("com.docker.compose.service") == service
+        ]
+        if len(matches) != 1:
             raise TargetEnvironmentError(f"expected exactly one running container for {service!r}")
-        details = json.loads(docker("inspect", container_id))[0]
-        assert_in_scope(details, self.project)
-        return details
+        assert_in_scope(matches[0], self.project)
+        return matches[0]
+
+    def _inspect_all(self) -> list[dict[str, Any]]:
+        # Containers do not change during a trial, so one inspection is enough.
+        if self._containers is None:
+            label = f"label=com.docker.compose.project={self.project}"
+            ids = docker("ps", "--quiet", "--filter", label).split()
+            self._containers = json.loads(docker("inspect", *ids)) if ids else []
+        return self._containers
 
 
 def assert_in_scope(container: dict[str, Any], project: str) -> None:
@@ -116,9 +129,6 @@ def cleanup_leftovers(compose_file: Path) -> list[str]:
     )
     projects = sorted({p for p in listing.splitlines() if p.startswith(PROJECT_PREFIX)})
     for project in projects:
-        sidecar = docker("ps", "--all", "--quiet", "--filter", f"name=^{project}-injector$")
-        if sidecar:
-            docker("rm", "--force", sidecar)
         TargetStack(compose_file, project, {}).down()
         logger.info("removed %s", project)
     return projects

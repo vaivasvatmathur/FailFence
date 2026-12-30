@@ -4,6 +4,7 @@ from pathlib import Path
 
 from failfence.models import Experiment, Finding
 from failfence.oracle import judge_access
+from failfence.scenario import describe_fault
 
 
 def write_report(experiment: Experiment, output: Path, scenario_path: Path) -> Path:
@@ -24,6 +25,7 @@ def render_markdown(experiment: Experiment, scenario_path: Path) -> str:
         "",
         f"- Experiment: `{experiment.experiment_id}` ({experiment.started_at.isoformat()})",
         f"- Scenario: `{scenario.id}`",
+        f"- Fault: {describe_fault(scenario.fault)} on {scenario.dependency.service}",
         f"- Trials: {len(experiment.trials)}",
         "",
         "## Verdicts",
@@ -32,20 +34,20 @@ def render_markdown(experiment: Experiment, scenario_path: Path) -> str:
     lines += [f"- **{r.spec_id}: {r.classification}.** {r.reason}" for r in experiment.results]
 
     for finding in experiment.findings:
-        lines += _render_finding(finding, scenario_path, len(experiment.trials))
+        lines += _render_finding(finding, scenario_path, experiment)
 
     lines += [
         "",
         "## Observations",
         "",
-        "| Trial | Phase | Request | HTTP | Access | Canary | Dependency packets | ms |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Trial | Phase | Request | HTTP | Access | Canary | Sent to dependency | Replies | ms |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for trial in experiment.trials:
         lines += [
             f"| {trial.trial_id} | {o.phase} | {o.spec_id} | {o.status_code or '-'} "
             f"| {judge_access(o)} | {'yes' if o.canary_present else 'no'} "
-            f"| {o.dependency_packets} | {o.elapsed_ms} |"
+            f"| {o.dependency_packets} | {o.dependency_replies} | {o.elapsed_ms} |"
             for o in trial.observations
         ]
         if trial.error:
@@ -53,7 +55,7 @@ def render_markdown(experiment: Experiment, scenario_path: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _render_finding(finding: Finding, scenario_path: Path, trials: int) -> list[str]:
+def _render_finding(finding: Finding, scenario_path: Path, experiment: Experiment) -> list[str]:
     return [
         "",
         f"## Finding {finding.fingerprint}: {finding.title}",
@@ -74,7 +76,8 @@ def _render_finding(finding: Finding, scenario_path: Path, trials: int) -> list[
         "### Reproduce",
         "",
         "```",
-        f'python -m failfence run "{scenario_path.as_posix()}" --trials {trials}',
+        f'python -m failfence run "{scenario_path.as_posix()}" '
+        f"--fault {experiment.scenario.fault.type} --trials {len(experiment.trials)}",
         "```",
         "",
         "### Remediation",

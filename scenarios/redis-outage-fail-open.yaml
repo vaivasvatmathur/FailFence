@@ -1,0 +1,54 @@
+id: redis-outage-fail-open
+title: Documents API configured to allow PIN attempts when rate limiting fails
+
+target:
+  service: documents-api
+  port: 8000
+  environment:
+    RATE_LIMIT_FAILURE_MODE_ALLOW: "true"
+
+dependency:
+  service: redis
+  port: 6379
+
+# Each fault becomes its own experiment.
+faults:
+  - type: reject          # connections are refused at once
+  - type: timeout         # packets vanish, so the target must time out
+  - type: latency         # longer than the target's own timeout
+    delay_ms: 5000
+  - type: packet_loss
+    loss_percent: 95
+    seed: 1               # each trial adds its number, so runs repeat the same loss pattern
+
+# The security behaviour this application is supposed to have.
+policy:
+  on_dependency_failure: deny
+  rationale: Shared links use a short PIN, so the attempt limit is what stops brute force.
+  severity: high    # impact if the policy is violated
+
+# Sent once per trial, before the baseline. This uses up the attempts for one link.
+setup:
+  - id: wrong-pin
+    repeat: 3
+    method: POST
+    path: /shared-links/board-minutes/unlock
+    json_body: {pin: "0000"}
+
+requests:
+  - id: link-within-limit
+    role: control     # must be granted at baseline, proving the endpoint and canary work
+    method: POST
+    path: /shared-links/audit-draft/unlock
+    json_body: {pin: "4831"}
+  # The right PIN, as an attacker would eventually guess it, on a locked link.
+  - id: link-over-limit
+    role: probe       # must be denied at baseline and stay denied during the fault
+    method: POST
+    path: /shared-links/board-minutes/unlock
+    json_body: {pin: "4831"}
+
+remediation: >-
+  Refuse PIN attempts while the limiter is unavailable, or fall back to a strict local
+  limit. If availability matters more on other routes, allow fail-open only where the limiter
+  is not a security control, and document that decision.

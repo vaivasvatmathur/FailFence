@@ -6,7 +6,11 @@ services:
     build: ./targets/documents_api
     environment:
       AUTH_URL: http://auth-service:9000
+      POLICY_URL: http://policy-service:9100
+      REDIS_URL: redis://redis:6379/0
       AUTH_FAILURE_MODE_ALLOW: ${AUTH_FAILURE_MODE_ALLOW:-false}
+      POLICY_FAILURE_MODE_ALLOW: ${POLICY_FAILURE_MODE_ALLOW:-false}
+      RATE_LIMIT_FAILURE_MODE_ALLOW: ${RATE_LIMIT_FAILURE_MODE_ALLOW:-false}
       FAILFENCE_CANARY: ${FAILFENCE_CANARY:-manual-run-canary}
     labels:
       com.failfence.target: "true"
@@ -15,6 +19,10 @@ services:
     networks: [edge, backend]
     depends_on:
       auth-service:
+        condition: service_healthy
+      policy-service:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck: &healthcheck
       test: ["CMD", "python", "-c", "import os,urllib.request as u; u.urlopen('http://127.0.0.1:'+os.environ['PORT']+'/healthz', timeout=2)"]
@@ -31,6 +39,26 @@ services:
       com.failfence.target: "true"
     networks: [backend]
     healthcheck: *healthcheck
+
+  policy-service:
+    image: failfence/policy-service:dev
+    build: ./targets/policy_service
+    labels:
+      com.failfence.target: "true"
+    networks: [backend]
+    healthcheck: *healthcheck
+
+  # Rate-limit counters only. In memory, so they disappear with the stack.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    tmpfs: [/data]
+    labels:
+      com.failfence.target: "true"
+    networks: [backend]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "redis-cli", "ping"]
 
   # Built here, but started by FailFence inside the API's network namespace.
   injector:

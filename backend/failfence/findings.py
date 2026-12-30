@@ -4,7 +4,7 @@ import hashlib
 
 from failfence.models import Classification, Finding, Phase, ProbeResult, Trial
 from failfence.oracle import judge_access
-from failfence.scenario import Scenario
+from failfence.scenario import Scenario, describe_fault
 
 
 def build_findings(
@@ -25,16 +25,19 @@ def _build(scenario: Scenario, trials: list[Trial], result: ProbeResult) -> Find
         if verdict.spec_id == result.spec_id
         and verdict.classification is Classification.FAIL_OPEN
     )
-    service, dependency = scenario.target.service, scenario.fault.dependency
+    service, dependency = scenario.target.service, scenario.dependency.service
     # Stable across runs, so the same weakness can be tracked over time.
     identity = "|".join((scenario.id, service, dependency, scenario.fault.type, result.spec_id))
     return Finding(
         fingerprint=hashlib.sha256(identity.encode()).hexdigest()[:12],
-        title=f"{service} grants access when {dependency} is unavailable",
+        title=f"{service} grants access when {dependency} fails ({scenario.fault.type})",
         severity=scenario.policy.severity,
         affected_service=service,
         failed_dependency=dependency,
-        fault=f"{scenario.fault.type} TCP {service} -> {dependency}:{scenario.fault.port}",
+        fault=(
+            f"{describe_fault(scenario.fault)} on "
+            f"{service} -> {dependency}:{scenario.dependency.port}"
+        ),
         probe=result.spec_id,
         baseline_behaviour=_describe(evidence, result.spec_id, Phase.BASELINE),
         fault_behaviour=_describe(evidence, result.spec_id, Phase.FAULT),
@@ -54,5 +57,6 @@ def _describe(trial: Trial, spec_id: str, phase: Phase) -> str:
     canary = "present" if observation.canary_present else "absent"
     return (
         f"HTTP {observation.status_code}, access {judge_access(observation)}, canary {canary}, "
-        f"{observation.dependency_packets} packets sent to dependency"
+        f"{observation.dependency_packets} packets sent to dependency, "
+        f"{observation.dependency_replies} replies"
     )

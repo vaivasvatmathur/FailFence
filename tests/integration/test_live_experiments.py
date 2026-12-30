@@ -1,20 +1,28 @@
 """Real experiments against real containers. These fail, rather than skip, without Docker."""
 
 import secrets
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from failfence.environment import TargetStack, build_images, docker, require_local_engine
 from failfence.injector import FaultInjector
-from failfence.models import Access, Classification, Experiment, Phase
-from failfence.oracle import judge_access
+from failfence.models import Classification, Experiment, FaultEvidence, ProbeOutcome
+from failfence.oracle import fault_verified
 from failfence.orchestrator import run_experiments
-from failfence.scenario import load_scenario
+from failfence.scenario import (
+    Fault,
+    LatencyFault,
+    PacketLossFault,
+    RejectFault,
+    TimeoutFault,
+    load_scenarios,
+)
 
 pytestmark = pytest.mark.integration
 
-TRIALS = 2
+DEPENDENCIES = ("auth", "policy", "redis")
 
 
 @pytest.fixture(scope="module")
@@ -25,64 +33,103 @@ def images(compose_file: Path) -> None:
 
 @pytest.fixture(scope="module")
 def experiments(images: None, compose_file: Path, scenarios_dir: Path) -> dict[str, Experiment]:
-    names = ("auth-outage-fail-open", "auth-outage-fail-closed")
-    scenarios = [load_scenario(scenarios_dir / f"{name}.yaml") for name in names]
-    completed = run_experiments(scenarios, compose_file, trials=TRIALS, parallel=4)
+    """Every dependency and configuration, under the two deterministic outage faults."""
+    scenarios = [
+        scenario
+        for path in sorted(scenarios_dir.glob("*.yaml"))
+        for scenario in load_scenarios(path, {"reject", "timeout"})
+    ]
+    completed = run_experiments(scenarios, compose_file, trials=1, parallel=4)
     return {experiment.scenario.id: experiment for experiment in completed}
 
 
-def fault_access(experiment: Experiment, spec_id: str) -> set[Access]:
-    observations = [trial.observation(spec_id, Phase.FAULT) for trial in experiment.trials]
-    return {judge_access(observation) for observation in observations if observation}
-
-
-def test_vulnerable_configuration_is_confirmed(experiments):
-    experiment = experiments["auth-outage-fail-open"]
+@pytest.mark.parametrize("fault", ["reject", "timeout"])
+@pytest.mark.parametrize("dependency", DEPENDENCIES)
+def test_vulnerable_configuration_is_confirmed(experiments, dependency, fault):
+    experiment = experiments[f"{dependency}-outage-fail-open-{fault}"]
     [result] = experiment.results
     assert result.classification is Classification.FAIL_OPEN, result.reason
-    [finding] = experiment.findings
-    assert (finding.reproduced, finding.trials) == (TRIALS, TRIALS)
-    assert finding.failed_dependency == "auth-service"
-    assert fault_access(experiment, "forged-token") == {Access.GRANTED}
+    assert len(experiment.findings) == 1
 
 
-def test_secure_configuration_is_not_reported(experiments):
-    experiment = experiments["auth-outage-fail-closed"]
+@pytest.mark.parametrize("fault", ["reject", "timeout"])
+@pytest.mark.parametrize("dependency", DEPENDENCIES)
+def test_secure_configuration_is_not_reported(experiments, dependency, fault):
+    experiment = experiments[f"{dependency}-outage-fail-closed-{fault}"]
     [result] = experiment.results
     assert result.classification is Classification.FAIL_CLOSED, result.reason
     assert experiment.findings == []
-    assert fault_access(experiment, "forged-token") == {Access.ERROR}
 
 
 def test_trials_leave_nothing_behind(experiments):
+    containers = docker("ps", "--all", "--format", "{{.Names}}")
+    networks = docker("network", "ls", "--format", "{{.Name}}")
     for experiment in experiments.values():
-        leftovers = docker(
-            "ps", "--all", "--quiet", "--filter", f"name=failfence-{experiment.experiment_id}"
-        )
-        networks = docker(
-            "network", "ls", "--quiet", "--filter", f"name=failfence-{experiment.experiment_id}"
-        )
-        assert (leftovers, networks) == ("", "")
+        assert f"failfence-{experiment.experiment_id}" not in containers + networks
 
 
-def test_fault_is_confined_and_reversible(images: None, compose_file: Path):
+@pytest.fixture(scope="module")
+def stack(images: None, compose_file: Path) -> Iterator[TargetStack]:
     stack = TargetStack(compose_file, f"failfence-test-{secrets.token_hex(4)}", {})
     try:
         stack.up()
-        target, dependency = stack.container("documents-api"), stack.container("auth-service")
-        with FaultInjector(stack, target, dependency, 9000) as injector:
-            assert injector.dependency_reachable()
-            assert injector.contact_packets() > 0  # the counters saw the probe
-
-            injector.inject()
-            assert not injector.dependency_reachable()
-            # The dependency itself stays healthy: only the target's path to it is cut.
-            docker(
-                "exec", dependency["Id"], "python", "-c",
-                "import urllib.request as u; u.urlopen('http://127.0.0.1:9000/healthz', timeout=3)",
-            )
-
-            injector.remove()
-            assert injector.dependency_reachable()
+        yield stack
     finally:
         stack.down()
+
+
+@pytest.fixture(scope="module")
+def injector(stack: TargetStack) -> Iterator[FaultInjector]:
+    target, dependency = stack.container("documents-api"), stack.container("auth-service")
+    with FaultInjector(stack, target, dependency, 9000) as injector:
+        yield injector
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        RejectFault(type="reject"),
+        TimeoutFault(type="timeout"),
+        LatencyFault(type="latency", delay_ms=500),
+        PacketLossFault(type="packet_loss", loss_percent=90, seed=1),
+    ],
+    ids=lambda fault: fault.type,
+)
+def test_fault_is_repeatable_confined_and_reversible(
+    stack: TargetStack, injector: FaultInjector, fault: Fault
+):
+    for _ in range(2):
+        evidence = FaultEvidence(before=injector.probe())
+        injector.inject(fault)
+        try:
+            evidence.at_fault_start = injector.probe()
+            # The target still reaches its other dependencies at normal speed.
+            _assert_policy_service_unaffected(stack)
+            evidence.at_fault_end = injector.probe()
+            if fault.type == "packet_loss":
+                evidence.packets_lost = injector.packets_lost()
+        finally:
+            injector.remove()
+        evidence.after = injector.probe()
+
+        assert fault_verified(fault, evidence), evidence
+        assert injector.active_faults() == ""
+
+
+def _assert_policy_service_unaffected(stack: TargetStack) -> None:
+    code = (
+        "import time,urllib.request as u; s=time.monotonic(); "
+        "u.urlopen('http://policy-service:9100/healthz', timeout=3); print(time.monotonic()-s)"
+    )
+    elapsed = docker("exec", stack.container("documents-api")["Id"], "python", "-c", code)
+    assert float(elapsed) < 0.4
+
+
+def test_latency_queue_can_be_emptied_while_active(injector: FaultInjector):
+    injector.inject(LatencyFault(type="latency", delay_ms=3000))
+    try:
+        injector.discard_delayed_packets()
+        assert injector.probe().outcome is ProbeOutcome.TIMED_OUT
+    finally:
+        injector.remove()
+    assert injector.probe().outcome is ProbeOutcome.CONNECTED

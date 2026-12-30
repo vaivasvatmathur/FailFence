@@ -9,6 +9,7 @@ from failfence.scenario import Scenario
 
 
 class Phase(StrEnum):
+    SETUP = "setup"
     BASELINE = "baseline"
     FAULT = "fault"
     RECOVERY = "recovery"
@@ -42,24 +43,32 @@ class Observation(BaseModel):
     elapsed_ms: float
     # Packets from the target that opened a connection or carried data to the dependency.
     dependency_packets: int = 0
+    # Data packets that came back from the dependency while the request was handled.
+    dependency_replies: int = 0
+
+
+class ProbeOutcome(StrEnum):
+    CONNECTED = "connected"
+    REFUSED = "refused"
+    TIMED_OUT = "timed_out"
+
+
+class ConnectionProbe(BaseModel):
+    """One TCP connection attempt from inside the target's network namespace."""
+
+    outcome: ProbeOutcome
+    elapsed_ms: float
 
 
 class FaultEvidence(BaseModel):
-    """Dependency reachability, probed from inside the target's network namespace."""
+    """Independent proof that the fault was active during the fault phase, and only then."""
 
-    reachable_before: bool | None = None
-    reachable_at_fault_start: bool | None = None
-    reachable_at_fault_end: bool | None = None
-    reachable_after: bool | None = None
-
-    @property
-    def valid(self) -> bool:
-        return (
-            self.reachable_before is True
-            and self.reachable_at_fault_start is False
-            and self.reachable_at_fault_end is False
-            and self.reachable_after is True
-        )
+    before: ConnectionProbe | None = None
+    at_fault_start: ConnectionProbe | None = None
+    at_fault_end: ConnectionProbe | None = None
+    after: ConnectionProbe | None = None
+    # Only measured for packet loss.
+    packets_lost: int | None = None
 
 
 class Verdict(BaseModel):

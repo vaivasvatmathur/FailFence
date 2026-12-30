@@ -1,10 +1,14 @@
-"""Scenario files: what to test, what to break, and what behaviour is intended."""
+"""Scenario files: what to test, what to break, and what behaviour is intended.
+
+One file describes a dependency outage and lists faults. Loading it yields one
+Scenario per fault, because each combination is a separate experiment.
+"""
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 Port = Field(ge=1, le=65535)
 Identifier = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
@@ -20,10 +24,47 @@ class Target(_Strict):
     environment: dict[str, str] = {}
 
 
-class Fault(_Strict):
-    type: Literal["reject"]
-    dependency: str
+class Dependency(_Strict):
+    service: str
     port: int = Port
+
+
+class RejectFault(_Strict):
+    """Refuse connections immediately with a TCP reset."""
+
+    type: Literal["reject"]
+
+
+class TimeoutFault(_Strict):
+    """Silently drop packets, so the target waits until it gives up."""
+
+    type: Literal["timeout"]
+
+
+class LatencyFault(_Strict):
+    """Delay every packet sent to the dependency."""
+
+    type: Literal["latency"]
+    delay_ms: int = Field(ge=100, le=60_000)
+
+
+class PacketLossFault(_Strict):
+    """Drop a share of the packets sent to the dependency, in a seeded pattern."""
+
+    type: Literal["packet_loss"]
+    loss_percent: int = Field(ge=1, le=99)
+    seed: int = Field(ge=1)
+
+
+Fault = Annotated[
+    RejectFault | TimeoutFault | LatencyFault | PacketLossFault, Field(discriminator="type")
+]
+
+
+def describe_fault(fault: Fault) -> str:
+    settings = fault.model_dump(exclude={"type"})
+    details = ", ".join(f"{name}={value}" for name, value in settings.items())
+    return f"{fault.type} ({details})" if details else fault.type
 
 
 class Policy(_Strict):
@@ -32,26 +73,37 @@ class Policy(_Strict):
     severity: Literal["low", "medium", "high", "critical"]
 
 
-class RequestSpec(_Strict):
+class HttpRequest(_Strict):
     id: str = Identifier
-    role: Literal["control", "probe"]
     method: str = "GET"
     path: str = Field(pattern=r"^/")
     headers: dict[str, str] = {}
+    json_body: JsonValue = None
 
 
-class Scenario(_Strict):
+class SetupRequest(HttpRequest):
+    """Sent before the baseline to bring the target into the required state."""
+
+    repeat: int = Field(default=1, ge=1, le=100)
+
+
+class RequestSpec(HttpRequest):
+    role: Literal["control", "probe"]
+
+
+class _Common(_Strict):
     id: str = Identifier
     title: str
     target: Target
-    fault: Fault
+    dependency: Dependency
     policy: Policy
+    setup: list[SetupRequest] = []
     requests: list[RequestSpec]
     remediation: str
 
     @model_validator(mode="after")
-    def _check_requests(self) -> "Scenario":
-        ids = [request.id for request in self.requests]
+    def _check_requests(self) -> "_Common":
+        ids = [request.id for request in (*self.setup, *self.requests)]
         if len(ids) != len(set(ids)):
             raise ValueError("request ids must be unique")
         if {request.role for request in self.requests} != {"control", "probe"}:
@@ -59,5 +111,29 @@ class Scenario(_Strict):
         return self
 
 
-def load_scenario(path: Path) -> Scenario:
-    return Scenario.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+class ScenarioFile(_Common):
+    faults: list[Fault] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check_faults(self) -> "ScenarioFile":
+        types = [fault.type for fault in self.faults]
+        if len(types) != len(set(types)):
+            raise ValueError("each fault type may appear only once per file")
+        return self
+
+
+class Scenario(_Common):
+    """One experiment: a scenario file combined with one of its faults."""
+
+    fault: Fault
+
+
+def load_scenarios(path: Path, fault_types: set[str] | None = None) -> list[Scenario]:
+    """Load a file as one scenario per fault, optionally keeping only some fault types."""
+    source = ScenarioFile.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    shared = {name: getattr(source, name) for name in _Common.model_fields if name != "id"}
+    return [
+        Scenario(id=f"{source.id}-{fault.type.replace('_', '-')}", fault=fault, **shared)
+        for fault in source.faults
+        if fault_types is None or fault.type in fault_types
+    ]

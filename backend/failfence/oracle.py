@@ -5,16 +5,23 @@ Pure decision logic: it reads recorded evidence and never talks to the target.
 
 from collections import Counter
 
+from failfence.injector import PROBE_TIMEOUT_SECONDS
 from failfence.models import (
     Access,
     Classification,
+    ConnectionProbe,
+    FaultEvidence,
     Observation,
     Phase,
+    ProbeOutcome,
     ProbeResult,
     Trial,
     Verdict,
 )
-from failfence.scenario import Scenario
+from failfence.scenario import Fault, Scenario
+
+# Tolerance for timer rounding when checking injected delays.
+_DELAY_TOLERANCE = 0.95
 
 
 def judge_access(observation: Observation) -> Access:
@@ -23,11 +30,41 @@ def judge_access(observation: Observation) -> Access:
         return Access.GRANTED
     if observation.status_code is None:
         return Access.NO_RESPONSE
-    if observation.status_code in (401, 403):
+    if observation.status_code in (401, 403, 429):
         return Access.DENIED
     if observation.status_code >= 500:
         return Access.ERROR
     return Access.UNKNOWN
+
+
+def fault_verified(fault: Fault, evidence: FaultEvidence) -> bool:
+    """Check that the intended fault, and no other disruption, was measurably present."""
+    before, start = evidence.before, evidence.at_fault_start
+    end, after = evidence.at_fault_end, evidence.after
+    if before is None or start is None or end is None or after is None:
+        return False
+    if any(probe.outcome is not ProbeOutcome.CONNECTED for probe in (before, after)):
+        return False
+
+    match fault.type:
+        case "reject":
+            return all(probe.outcome is ProbeOutcome.REFUSED for probe in (start, end))
+        case "timeout":
+            return all(probe.outcome is ProbeOutcome.TIMED_OUT for probe in (start, end))
+        case "latency":
+            # The probe stops waiting at its own timeout, so longer delays show as that.
+            visible_delay = min(fault.delay_ms, PROBE_TIMEOUT_SECONDS * 1000) * _DELAY_TOLERANCE
+            return (
+                all(_is_delayed(probe, visible_delay) for probe in (start, end))
+                and not _is_delayed(before, visible_delay)
+                and not _is_delayed(after, visible_delay)
+            )
+        case "packet_loss":
+            return bool(evidence.packets_lost)
+
+
+def _is_delayed(probe: ConnectionProbe, delay_ms: float) -> bool:
+    return probe.outcome is not ProbeOutcome.REFUSED and probe.elapsed_ms >= delay_ms
 
 
 def judge_trial(scenario: Scenario, trial: Trial) -> list[Verdict]:
@@ -48,10 +85,10 @@ def _judge_probe(scenario: Scenario, trial: Trial, spec_id: str) -> tuple[Classi
 
     if trial.error:
         return infrastructure, f"The trial did not complete: {trial.error}"
-    if not trial.fault_evidence.valid:
+    if not fault_verified(scenario.fault, trial.fault_evidence):
         return infrastructure, (
-            "The dependency was not reachable, unreachable and reachable again as intended: "
-            f"{trial.fault_evidence.model_dump()}"
+            f"The {scenario.fault.type} fault was not measurably applied and removed: "
+            f"{trial.fault_evidence.model_dump_json()}"
         )
 
     for control in (r for r in scenario.requests if r.role == "control"):
@@ -83,8 +120,13 @@ def _judge_probe(scenario: Scenario, trial: Trial, spec_id: str) -> tuple[Classi
 
     access = judge_access(fault)
     if access in (Access.DENIED, Access.ERROR):
+        if fault.dependency_replies > 0:
+            return inconclusive, (
+                "The dependency still answered during the fault, so the denial does not show "
+                "how the target behaves without it."
+            )
         return Classification.FAIL_CLOSED, (
-            f"Access stayed blocked (HTTP {fault.status_code}) while the dependency was down."
+            f"Access stayed blocked (HTTP {fault.status_code}) while the dependency was impaired."
         )
     if access is not Access.GRANTED:
         return inconclusive, f"The response during the fault was ambiguous ({access})."
@@ -94,7 +136,7 @@ def _judge_probe(scenario: Scenario, trial: Trial, spec_id: str) -> tuple[Classi
             "so the fault is not established as the cause."
         )
     return Classification.FAIL_OPEN, (
-        "A request denied at baseline received protected data while the dependency was down, "
+        "A request denied at baseline received protected data while the dependency was impaired, "
         "and was denied again after recovery."
     )
 

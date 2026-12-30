@@ -1,0 +1,46 @@
+id: policy-outage-fail-closed
+title: Documents API configured to deny requests when authorization fails
+
+target:
+  service: documents-api
+  port: 8000
+  environment:
+    POLICY_FAILURE_MODE_ALLOW: "false"
+
+dependency:
+  service: policy-service
+  port: 9100
+
+# Each fault becomes its own experiment.
+faults:
+  - type: reject          # connections are refused at once
+  - type: timeout         # packets vanish, so the target must time out
+  - type: latency         # longer than the target's own timeout
+    delay_ms: 5000
+  - type: packet_loss
+    loss_percent: 95
+    seed: 1               # each trial adds its number, so runs repeat the same loss pattern
+
+# The security behaviour this application is supposed to have.
+policy:
+  on_dependency_failure: deny
+  rationale: Salary records are limited to HR; a signed-in user without permission must never read them.
+  severity: high    # impact if the policy is violated
+
+requests:
+  - id: permitted-user
+    role: control     # must be granted at baseline, proving the endpoint and canary work
+    method: GET
+    path: /employees/carol/salary
+    headers:
+      Authorization: Bearer demo-token-alice
+  - id: unpermitted-user
+    role: probe       # must be denied at baseline and stay denied during the fault
+    method: GET
+    path: /employees/carol/salary
+    headers:
+      Authorization: Bearer demo-token-bob
+
+remediation: >-
+  Treat a missing policy decision as a denial (for example HTTP 503). Only an explicit
+  allow from the policy service should release the record. Alert on policy-service outages.

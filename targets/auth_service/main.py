@@ -6,7 +6,7 @@ from pydantic import BaseModel
 app = FastAPI(title="auth-service")
 
 # Local demo fixtures, not real credentials.
-TOKENS: dict[str, str] = {"demo-token-alice": "alice"}
+TOKENS: dict[str, str] = {"demo-token-alice": "alice", "demo-token-bob": "bob"}
 
 
 class IntrospectionRequest(BaseModel):
