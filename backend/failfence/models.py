@@ -1,4 +1,4 @@
-"""Records produced by an experiment."""
+"""Data models for experiments and their results."""
 
 from collections import Counter
 from datetime import datetime
@@ -72,7 +72,7 @@ class Observation(BaseModel):
     @computed_field
     @property
     def access(self) -> Access:
-        """Decide whether protected data was released. The canary outranks the status code."""
+        """Decide whether protected data was released. The canary counts, not the status code."""
         if self.canary_present:
             return Access.GRANTED
         if self.status_code is None:
@@ -98,7 +98,7 @@ class ConnectionProbe(BaseModel):
 
 
 class FaultEvidence(BaseModel):
-    """Independent proof that the fault was active during the fault phase, and only then."""
+    """Measurements showing that the fault was active in the fault phase, and only then."""
 
     before: ConnectionProbe | None = None
     at_fault_start: ConnectionProbe | None = None

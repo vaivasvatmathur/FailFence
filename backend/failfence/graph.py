@@ -1,4 +1,4 @@
-"""Service graph: which services exist, who calls whom, and what evidence supports it."""
+"""The service graph: which services there are and who calls whom."""
 
 import re
 from collections.abc import Iterable
@@ -85,7 +85,7 @@ def build_graph(
     traces: list[RequestTrace],
     background: set[EdgeKey],
 ) -> ServiceGraph:
-    """Merge declared configuration, observed traffic and test coverage."""
+    """Combine the Compose config, the observed traffic and the scenarios."""
     scenarios = list(scenarios)
     edges: dict[EdgeKey, Edge] = {}
 

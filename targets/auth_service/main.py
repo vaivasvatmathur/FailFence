@@ -1,4 +1,4 @@
-"""External authentication service: opaque-token introspection (RFC 7662 style)."""
+"""Auth service: checks tokens (similar to RFC 7662 introspection)."""
 
 import logging
 import os

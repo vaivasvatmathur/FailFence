@@ -1,8 +1,7 @@
 """Local HTTP API and dashboard.
 
-The API can start containers, so it must only obey the person at this computer. It
-binds to loopback, checks the Host header (against DNS rebinding) and rejects
-state-changing requests that another website made the browser send.
+The API can start containers, so only this computer may use it: it listens on loopback,
+checks the Host header (DNS rebinding) and rejects changes sent from other websites.
 """
 
 import mimetypes
@@ -87,7 +86,7 @@ class ExperimentSummary(BaseModel):
 
 
 class TrackedFinding(BaseModel):
-    """One weakness: its newest finding, and every experiment that showed it."""
+    """The newest finding for a weakness, plus every experiment that showed it."""
 
     finding: Finding
     is_open: bool
@@ -138,7 +137,7 @@ def summarize(experiment: Experiment, targets: list[TargetEnvironment]) -> Exper
 
 
 def with_current_triage(experiment: Experiment, triage: TriageLog) -> Experiment:
-    """Stored findings carry the status from when they were found; refresh it."""
+    """Update old findings with the current triage decisions."""
     findings = []
     for finding in experiment.findings:
         status, note = triage_status(

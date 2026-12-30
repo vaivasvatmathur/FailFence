@@ -1,4 +1,4 @@
-"""Presents a service graph as SVG, Markdown and JSON."""
+"""Writes the service graph as SVG, Markdown and JSON."""
 
 from html import escape
 from pathlib import Path

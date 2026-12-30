@@ -1,4 +1,4 @@
-"""Review decisions about findings, kept in a file that belongs in version control.
+"""Review decisions about findings, saved in triage.yaml.
 
 A decision applies to a fingerprint: one weakness, whichever fault revealed it. It
 never hides a finding; it only determines whether the finding still counts as open.

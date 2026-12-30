@@ -1,3 +1,4 @@
+# This file has the most comments. The other scenarios work the same way.
 id: auth-outage-fail-open
 title: Documents API configured to allow requests when authentication fails
 
@@ -21,7 +22,7 @@ faults:
     loss_percent: 95
     seed: 1               # each trial adds its number, so runs repeat the same loss pattern
 
-# The security behaviour this application is supposed to have.
+# What the app is supposed to do.
 policy:
   on_dependency_failure: deny
   rationale: Payroll documents are confidential; an unverified caller must never read them.

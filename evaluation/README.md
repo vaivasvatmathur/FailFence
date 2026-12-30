@@ -1,18 +1,18 @@
-# Evaluation on third-party software
+# Testing real software
 
-FailFence was built against sample services with planted weaknesses. This evaluation runs it
-against three open-source products, unmodified and pinned by image digest.
+The sample app was made for FailFence, so of course FailFence works on it. To see how it does on
+something else, I ran it against three open-source products: Kong, APISIX and Authorizer. They're
+unmodified and pinned to an exact image.
 
-**The access results are not new vulnerabilities.** Each fail-open below is described in the
-product's documentation, configuration reference or source comments. See the
-[disclosure record](../docs/responsible-disclosure.md#record). The evaluation shows that FailFence
-measures it correctly from the outside, and what it means for someone running the product.
+**None of the access problems below are new.** They're in each product's docs, config reference or
+source comments. The question was whether FailFence measures them correctly from the outside. See
+[what came up so far](../docs/responsible-disclosure.md#what-came-up-so-far).
 
 ## Results
 
-Measured on 2026-12-30: 48 experiments, 192 trials (two warm and two cold each). The numbers in
-brackets are trials that agree with each other. The [predictions](PREDICTIONS.md) were committed
-before the first measured run.
+48 experiments and 192 trials on 2026-12-30, two warm and two cold each. The
+[predictions](PREDICTIONS.md) were committed before the first measured run, and all 48 came out as
+predicted. The brackets show how many trials agreed.
 
 | Scenario | reject | timeout | latency | packet_loss |
 |---|---|---|---|---|
@@ -29,101 +29,69 @@ before the first measured run.
 | authorizer-login-lockout-default | open (4/4) | no verdict (4/4) | no verdict (4/4) | no verdict (4/4) |
 | authorizer-login-lockout-strict | closed (4/4) | no verdict (4/4) | no verdict (4/4) | no verdict (4/4) |
 
-48 of 48 experiments match the predictions.
+*Open* means a request that should be denied got protected data. *No verdict* isn't a pass. It means
+the product didn't answer within the 15 seconds FailFence waits.
 
-"Open" means that a request which is normally denied received protected data during the fault.
-"No verdict" is not a pass: the product did not answer within the 15 seconds that FailFence waits.
+### What that means in practice
 
-### What this means
+- **Kong 3.9.5:** by default, clients over their limit get through while Redis is down. Setting
+  `fault_tolerant: false` stops them, but it stops everybody else too (HTTP 500).
+- **APISIX 3.21.0:** safe by default. With `allow_degradation: true` on `forward-auth`, a forged token
+  gets through while the login check is down.
+- **Authorizer 2.5.4:** when Redis refuses connections, the rate limit and both lockouts (ten wrong
+  admin secrets, five wrong passwords) stop working. A locked account can log in again, so someone can
+  keep guessing passwords. The source comments say this is on purpose, so real users don't get locked
+  out. `--rate-limit-fail-closed` blocks these requests with a 503.
 
-- **Kong 3.9.5:** with default settings, clients over their limit are served while Redis is
-  unreachable. `fault_tolerant: false` refuses them, but also refuses everyone else (HTTP 500).
-- **APISIX 3.21.0:** the defaults refuse requests. With `allow_degradation: true` on `forward-auth`,
-  a forged token reaches the protected service while the login check is unreachable.
-- **Authorizer 2.5.4:** when Redis refuses connections, the request limit, the lockout after ten
-  wrong admin secrets and the lockout after five wrong passwords all stop working. A locked account
-  can log in, so password guessing can continue. Source comments explain that this is deliberate,
-  to avoid locking out legitimate users. `--rate-limit-fail-closed` refuses these requests with
-  HTTP 503, because the limiter runs first and uses the same Redis.
+### What if you wait longer for Authorizer?
 
-### Follow-up: waiting longer for Authorizer
-
-Added after the main run and not covered by the predictions. An attacker could wait longer than 15
-seconds, so the admin lockout was measured again with a limit of five minutes, for the timeout
-fault only (two warm and two cold trials per setting).
+An attacker doesn't have to give up after 15 seconds. So I repeated the admin lockout test with a
+five-minute limit, for the timeout fault only. This wasn't part of the predictions.
 
 | Setting | Requests answered within 5 minutes | Verdict |
 |---|---|---|
 | default | 0 of 8 | no verdict (4/4) |
 | `--rate-limit-fail-closed` | 0 of 8 | no verdict (4/4) |
 
-When Redis silently stops answering, Authorizer hangs, for legitimate and blocked clients alike. It
-answered again right after the fault was removed. No data was released, but this does not show that
-it fails closed: what happens after five minutes was not measured. `--rate-limit-fail-closed` does
-not help here, because the limiter is still waiting for Redis.
+When Redis goes silent, Authorizer just hangs, for everyone. It came back as soon as the fault was
+gone. Nothing leaked, but that doesn't prove it fails closed, since I didn't measure past five
+minutes. The flag doesn't help here because the rate limiter is waiting for Redis as well.
 
-## Metrics
+## Numbers
 
-From `python scripts/metrics.py reports/evaluation`, for the main run:
+From `python scripts/metrics.py reports/evaluation`, without the five-minute runs:
 
-### Authorizer
+| | Kong | APISIX | Authorizer |
+|---|---|---|---|
+| Experiments / trials | 8 / 32 | 16 / 64 | 24 / 96 |
+| Scenarios with a confirmed weakness | 1 | 2 | 3 |
+| Findings where every trial agreed | 4 of 4 | 8 of 8 | 3 of 3 |
+| Experiments without a verdict | 0 of 8 | 0 of 16 | 18 of 24 |
+| Average time per trial | 28 s | 17 s | 39 s |
+| Experiments needed to find every weakness | 2 of 8 | 4 of 16 | 6 of 24 |
 
-| Metric | Result |
-|---|---|
-| Experiments / trials | 24 / 96 |
-| Scenarios with a confirmed weakness | 3 |
-| Findings where all trials agree | 3 of 3 (100%) |
-| Experiments without a verdict | 18 of 24 (75%) |
-| Mean time per trial | 39 s |
-| Experiments needed to show every weakness (only reject) | 6 of 24 (25%), 24 trials |
+The last row counts only refused connections, compared with running every scenario with every fault.
+They were enough for all three products, but I worked that out afterwards from the same results. An
+app that only handles timeouts badly would be missed, and Authorizer's hang only showed up with the
+other faults. Starting with `--fault reject` and running everything before a release seems sensible.
 
-### APISIX
+## Keep in mind
 
-| Metric | Result |
-|---|---|
-| Experiments / trials | 16 / 64 |
-| Scenarios with a confirmed weakness | 2 |
-| Findings where all trials agree | 8 of 8 (100%) |
-| Experiments without a verdict | 0 of 16 (0%) |
-| Mean time per trial | 17 s |
-| Experiments needed to show every weakness (only reject) | 4 of 16 (25%), 16 trials |
+- This covers a few limits and login checks, not each product's whole security.
+- The setups are small: one instance each and a single Redis.
+- Kong and APISIX sit in front of a small service that returns the canary. In Authorizer, the canary
+  is a role name that admins and logged-in users can see.
+- The predictions came from reading the source. Matching them shows that the measuring works, not
+  that FailFence finds unknown bugs.
+- The Authorizer login tests were inconclusive the first time, because they were missing an `Origin`
+  header. I fixed the scenarios and left the predictions alone.
 
-### Kong
-
-| Metric | Result |
-|---|---|
-| Experiments / trials | 8 / 32 |
-| Scenarios with a confirmed weakness | 1 |
-| Findings where all trials agree | 4 of 4 (100%) |
-| Experiments without a verdict | 0 of 8 (0%) |
-| Mean time per trial | 28 s |
-| Experiments needed to show every weakness (only reject) | 2 of 8 (25%), 8 trials |
-
-Exhaustive testing here means every scenario with every fault it lists. The last row is the smallest
-set of fault types that still shows every weakness; FailFence does not choose it by itself. For all
-three products, and for the [sample application](../README.md#measured-results), refused connections
-alone were enough. This was worked out afterwards from the same data, so it is not a rule: code that
-handles only timeouts badly would be missed. The other faults also showed that Authorizer hangs.
-A practical order is `--fault reject` first, then the full set before a release.
-
-## Limits
-
-- The scenarios cover these products' limits and login checks, not their whole security.
-- Settings are minimal: one instance each, and Redis without replicas.
-- Kong and APISIX answer from behind a small service that returns the canary. Authorizer shows the
-  canary as a role name, visible to administrators and to users who log in.
-- The predictions came from reading the source, so agreement shows that FailFence measures
-  correctly. It does not show that FailFence finds unknown weaknesses.
-- The first try of the Authorizer login scenarios was inconclusive: they lacked an `Origin` header
-  that Authorizer requires. The control request exposed this. The scenarios were corrected and the
-  predictions left unchanged.
-
-## Run it
+## Run it yourself
 
 ```powershell
 python -m failfence --compose-file evaluation/kong/compose.yml --output reports/evaluation/kong run (Resolve-Path -Relative evaluation/kong/scenarios/*.yaml) --trials 2
 python scripts/compare_predictions.py reports/evaluation
 ```
 
-Replace `kong` with `apisix` or `authorizer`. For Authorizer, this includes the long-wait
-scenarios, which need more than ten minutes per trial. The first run downloads the images from Docker Hub.
+Swap `kong` for `apisix` or `authorizer`. Authorizer includes the five-minute scenarios, which take
+more than ten minutes per trial. The first run downloads the images from Docker Hub.

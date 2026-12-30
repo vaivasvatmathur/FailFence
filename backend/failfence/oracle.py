@@ -1,6 +1,4 @@
-"""Security verification oracle.
-
-Pure decision logic: it reads recorded evidence and never talks to the target.
+"""Decides the verdict from the recorded evidence. Never talks to the target itself.
 """
 
 from collections import Counter
@@ -26,7 +24,7 @@ _DELAY_TOLERANCE = 0.95
 
 
 def fault_verified(fault: Fault, evidence: FaultEvidence) -> bool:
-    """Check that the intended fault, and no other disruption, was measurably present."""
+    """Check that the fault was really there, and that nothing else was broken."""
     before, start = evidence.before, evidence.at_fault_start
     end, after = evidence.at_fault_end, evidence.after
     if before is None or start is None or end is None or after is None:
@@ -112,7 +110,7 @@ def _judge_probe(scenario: Scenario, trial: Trial, spec_id: str) -> tuple[Outcom
 def _normal_behaviour_problem(
     scenario: Scenario, trial: Trial, spec_id: str, phases: list[Phase]
 ) -> str | None:
-    """Explain why normal behaviour is not established, or return None if it is."""
+    """Return what is wrong with the target's normal behaviour, or None if it is fine."""
     for phase in phases:
         for control in (r for r in scenario.requests if r.role == "control"):
             observed = trial.observation(control.id, phase)

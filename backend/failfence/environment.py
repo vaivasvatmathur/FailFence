@@ -1,4 +1,4 @@
-"""Hermetic target stacks: one throwaway Compose project per trial."""
+"""Starts and removes the target stacks. Every trial gets its own Compose project."""
 
 import json
 import logging
@@ -38,7 +38,7 @@ def docker(*args: str, env: dict[str, str] | None = None, timeout: float = 120) 
 
 
 def require_local_engine() -> str:
-    """Return the engine version, refusing to inject faults through a remote engine."""
+    """Return the engine version. Raises an error if the engine is not local."""
     endpoint = os.environ.get("DOCKER_HOST") or docker(
         "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"
     )

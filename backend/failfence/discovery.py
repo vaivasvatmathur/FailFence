@@ -1,4 +1,4 @@
-"""Dependency discovery: replays every scenario's requests, without faults, and watches."""
+"""Finds dependencies by replaying requests without faults and watching the network."""
 
 import logging
 import secrets

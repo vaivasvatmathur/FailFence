@@ -1,4 +1,4 @@
-"""Calculate the evaluation metrics from recorded experiments and print them as Markdown.
+"""Print metrics for recorded experiments as Markdown.
 
 Usage: python scripts/metrics.py [report folder, default: reports]
 

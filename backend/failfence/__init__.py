@@ -1,1 +1,1 @@
-"""FailFence: fail-open security testing through controlled dependency failures."""
+"""FailFence breaks security dependencies to see whether an app fails open."""

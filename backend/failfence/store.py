@@ -1,8 +1,7 @@
 """Experiment history in SQLite.
 
-Experiments are immutable, so each is stored as one JSON document next to the few
-columns needed for listing. Triage decisions are not stored here: triage.yaml stays
-their only source, so that they can be reviewed in version control.
+Experiments never change, so each one is saved as JSON with a few columns for sorting.
+Triage decisions are not in here. They live in triage.yaml, so they can be committed.
 """
 
 import sqlite3
@@ -36,7 +35,7 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
-            # Databases from Phase 5 only had graphs of the sample application.
+            # Older databases do not have this column. They only had graphs of the sample app.
             columns = [row[1] for row in connection.execute("PRAGMA table_info(graphs)")]
             if "compose_file" not in columns:
                 connection.execute(

@@ -131,7 +131,7 @@ def test_graphs_are_kept_per_target(client, settings):
     assert client.get("/api/targets/nope/graph").status_code == 404
 
 
-def test_databases_from_phase_5_are_upgraded(tmp_path):
+def test_old_databases_are_upgraded(tmp_path):
     path = tmp_path / "old.db"
     graph = ServiceGraph(services=["api"], entry_points=["api"], edges=[], traces=[])
     connection = sqlite3.connect(path)

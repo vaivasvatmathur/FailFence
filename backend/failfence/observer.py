@@ -1,4 +1,4 @@
-"""Watches which services each container contacts, using passive packet capture."""
+"""Captures packets to see which services each container talks to."""
 
 import logging
 from collections.abc import Iterator

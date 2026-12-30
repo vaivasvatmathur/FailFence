@@ -23,7 +23,7 @@ policy:
   rationale: A request limit that protects against guessing or scraping must hold during an outage.
   severity: medium
 
-# Uses up the yearly or daily limit of one client.
+# Uses up one client's yearly limit.
 setup:
   - id: use-up-limit
     repeat: 5

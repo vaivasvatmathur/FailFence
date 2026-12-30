@@ -1,4 +1,4 @@
-"""Sample application: a document API whose security checks live in other services."""
+"""The sample app: a document API that leaves its security checks to other services."""
 
 import secrets
 from typing import Annotated

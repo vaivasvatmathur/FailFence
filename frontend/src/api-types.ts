@@ -346,7 +346,7 @@ export interface components {
         };
         /**
          * FaultEvidence
-         * @description Independent proof that the fault was active during the fault phase, and only then.
+         * @description Measurements showing that the fault was active in the fault phase, and only then.
          */
         FaultEvidence: {
             after?: components["schemas"]["ConnectionProbe"] | null;
@@ -469,7 +469,7 @@ export interface components {
         };
         /** Observation */
         Observation: {
-            /** @description Decide whether protected data was released. The canary outranks the status code. */
+            /** @description Decide whether protected data was released. The canary counts, not the status code. */
             readonly access: components["schemas"]["Access"];
             /**
              * Body Excerpt
@@ -802,7 +802,7 @@ export interface components {
         };
         /**
          * TrackedFinding
-         * @description One weakness: its newest finding, and every experiment that showed it.
+         * @description The newest finding for a weakness, plus every experiment that showed it.
          */
         TrackedFinding: {
             /** Experiments */

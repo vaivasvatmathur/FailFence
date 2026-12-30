@@ -1,4 +1,4 @@
-"""Fault injector: disturbs one target -> dependency edge, and nothing else.
+"""Breaks the connection from the target to one dependency, and nothing else.
 
 A sidecar joins the target container's network namespace. It manages dedicated
 iptables chains and, for latency and packet loss, a tc queue that only receives

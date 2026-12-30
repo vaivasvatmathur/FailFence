@@ -14,12 +14,10 @@ dependency:
   service: redis
   port: 6379
 
-# Each fault becomes its own experiment.
 faults:
   - type: reject          # connections are refused at once
   - type: timeout         # packets vanish, so the target must time out
 
-# The security behaviour this application is supposed to have.
 policy:
   on_dependency_failure: deny
   on_stale_decision: deny

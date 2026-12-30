@@ -1,4 +1,4 @@
-"""External policy service: decides whether a subject may act on a resource."""
+"""Policy service: decides who may do what."""
 
 from fastapi import FastAPI
 from pydantic import BaseModel

@@ -299,7 +299,7 @@
         "type": "object"
       },
       "FaultEvidence": {
-        "description": "Independent proof that the fault was active during the fault phase, and only then.",
+        "description": "Measurements showing that the fault was active in the fault phase, and only then.",
         "properties": {
           "after": {
             "anyOf": [
@@ -625,7 +625,7 @@
         "properties": {
           "access": {
             "$ref": "#/components/schemas/Access",
-            "description": "Decide whether protected data was released. The canary outranks the status code.",
+            "description": "Decide whether protected data was released. The canary counts, not the status code.",
             "readOnly": true
           },
           "body_excerpt": {
@@ -1397,7 +1397,7 @@
         "type": "object"
       },
       "TrackedFinding": {
-        "description": "One weakness: its newest finding, and every experiment that showed it.",
+        "description": "The newest finding for a weakness, plus every experiment that showed it.",
         "properties": {
           "experiments": {
             "items": {

@@ -1,4 +1,4 @@
-"""Request replayer: sends identical requests in every phase and records what happened."""
+"""Sends the same requests in every phase and records the responses."""
 
 import time
 from collections.abc import Sequence
@@ -63,7 +63,7 @@ class Replayer:
         self._client.close()
 
     def send_all(self, requests: Sequence[HttpRequest], phase: Phase) -> list[Observation]:
-        # Sequential on purpose: packet counts must be attributable to one request.
+        # One at a time on purpose, so packet counts belong to a single request.
         return [self._send(spec, phase) for spec in requests]
 
     def _send(self, spec: HttpRequest, phase: Phase) -> Observation:

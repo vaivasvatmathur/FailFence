@@ -1,4 +1,4 @@
-"""Scenario files: what to test, what to break, and what behaviour is intended.
+"""Loads scenario files: what to test, what to break and what should happen.
 
 One file describes a dependency outage and lists faults. Loading it yields one
 Scenario per fault, because each combination is a separate experiment.
@@ -147,7 +147,7 @@ class Scenario(_Common):
     fault: Fault
     # The id of the file, shared by all of its faults.
     source_id: str
-    # Empty in results recorded before Phase 6.
+    # Empty in older results, which did not store it.
     source_file: str = ""
 
     @property

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "failfence"
 version = "0.1.0"
-description = "Fault-injection framework that detects fail-open security controls"
+description = "Breaks security dependencies on purpose to find apps that fail open"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115,<1",

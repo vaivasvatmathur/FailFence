@@ -1,5 +1,5 @@
-# One hermetic target stack. FailFence starts a separate copy (its own Compose
-# project, networks and ephemeral loopback port) for every trial.
+# The sample app. FailFence starts a separate copy of this for every trial, with its own
+# networks and port.
 services:
   documents-api:
     image: failfence/documents-api:dev
