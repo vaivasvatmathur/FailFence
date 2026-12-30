@@ -1,0 +1,41 @@
+# Kong 3.9.5 without a database. Two routes use the same rate limit: one keeps the default
+# for Redis failures, the other sets fault_tolerant to false.
+services:
+  kong:
+    image: kong:3.9.5@sha256:f39e2df1b00f104c8c430f423e6753b669a901da7bb420803524dafdf6594683
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /etc/kong/kong.yml
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_ANONYMOUS_REPORTS: "off"
+    volumes:
+      - ./kong.yml:/etc/kong/kong.yml:ro
+    labels:
+      com.failfence.target: "true"
+    ports:
+      - "127.0.0.1::8000"
+    networks: [edge, backend]
+    depends_on:
+      records-api: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+      start_interval: 1s
+
+  records-api:
+    extends: {file: ../support/compose.yml, service: support}
+
+  redis:
+    extends: {file: ../../docker-compose.yml, service: redis}
+
+  injector:
+    extends: {file: ../../docker-compose.yml, service: injector}
+
+networks:
+  edge:
+  backend:
+    internal: true

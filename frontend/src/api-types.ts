@@ -286,12 +286,22 @@ export interface components {
         };
         /** Experiment */
         Experiment: {
+            /**
+             * Compose File
+             * @default docker-compose.yml
+             */
+            compose_file: string;
             /** Docker Version */
             docker_version: string;
             /** Experiment Id */
             experiment_id: string;
             /** Findings */
             findings: components["schemas"]["Finding"][];
+            /**
+             * Reproduce
+             * @description The command that repeats this experiment.
+             */
+            readonly reproduce: string;
             /** Results */
             results: components["schemas"]["ProbeResult"][];
             scenario: components["schemas"]["Scenario"];
@@ -656,6 +666,11 @@ export interface components {
              * @default []
              */
             setup: components["schemas"]["SetupRequest"][];
+            /**
+             * Source File
+             * @default
+             */
+            source_file: string;
             /** Source Id */
             source_id: string;
             target: components["schemas"]["Target"];

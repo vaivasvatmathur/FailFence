@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from failfence.discovery import discover
-from failfence.environment import TargetEnvironmentError, build_images, require_local_engine
+from failfence.environment import TargetEnvironmentError, prepare_images, require_local_engine
 from failfence.graph import ServiceGraph, layers
 from failfence.jobs import Job, JobControl, JobRunner
 from failfence.models import CacheState, Classification, Experiment, Finding
@@ -208,9 +208,8 @@ def create_app(settings: Settings) -> FastAPI:
     def get_report(experiment_id: str) -> PlainTextResponse:
         experiment = find_experiment(experiment_id)
         path = scenario_paths().get(experiment.scenario.source_id)
-        name = Path("scenarios", path.name if path else f"{experiment.scenario.source_id}.yaml")
         return PlainTextResponse(
-            render_markdown(experiment, name),
+            render_markdown(experiment),
             media_type="text/markdown",
             headers={"Content-Disposition": f'attachment; filename="{experiment_id}.md"'},
         )
@@ -265,7 +264,7 @@ def create_app(settings: Settings) -> FastAPI:
 
         def work(control: JobControl) -> None:
             require_local_engine()
-            build_images(settings.compose_file)
+            prepare_images(settings.compose_file)
             monitor = RunMonitor(lambda trial: control.step(), control.cancelled)
             for experiment in run_experiments(
                 selected,
@@ -288,7 +287,7 @@ def create_app(settings: Settings) -> FastAPI:
 
         def work(control: JobControl) -> None:
             require_local_engine()
-            build_images(settings.compose_file)
+            prepare_images(settings.compose_file)
             store.save_graph(discover(scenarios, settings.compose_file, 6, control.step))
 
         return jobs.submit("Dependency discovery", len(paths), work, cancellable=False)

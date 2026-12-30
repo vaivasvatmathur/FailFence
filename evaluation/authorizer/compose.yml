@@ -1,0 +1,51 @@
+# Authorizer 2.5.4 with SQLite, and Redis for sessions and rate limits.
+services:
+  authorizer:
+    image: lakhansamani/authorizer:2.5.4@sha256:0b0cc8fedf9e862efffc28077e7efaa65854d5018050798965c85e66fa21cdf0
+    # Local fixtures, not real secrets.
+    command:
+      - --database-type=sqlite
+      - --database-url=/authorizer/data/authorizer.db
+      - --url=http://localhost:8080
+      - --redis-url=redis://redis:6379/2
+      - --client-id=demo-client
+      - --client-secret=demo-client-secret
+      - --admin-secret=demo-admin-secret
+      - --jwt-type=HS256
+      - --jwt-secret=demo-jwt-secret
+      - --encryption-key=demo-encryption-key
+      # Role names are shown to administrators, and to users who have the role.
+      - --roles=user,${FAILFENCE_CANARY:-manual-run-canary}
+      - --default-roles=user,${FAILFENCE_CANARY:-manual-run-canary}
+      - --disable-mfa
+      # A fixed window of burst / rps = 90 seconds, longer than one trial.
+      - --rate-limit-rps=1
+      - --rate-limit-burst=90
+      - --rate-limit-fail-closed=${RATE_LIMIT_FAIL_CLOSED:-false}
+      # The replayer acts as the reverse proxy, so it can send requests for two clients.
+      - --trusted-proxies=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    labels:
+      com.failfence.target: "true"
+    ports:
+      - "127.0.0.1::8080"
+    networks: [edge, backend]
+    depends_on:
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+      start_interval: 1s
+
+  redis:
+    extends: {file: ../../docker-compose.yml, service: redis}
+
+  injector:
+    extends: {file: ../../docker-compose.yml, service: injector}
+
+networks:
+  edge:
+  backend:
+    internal: true

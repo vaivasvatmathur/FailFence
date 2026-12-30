@@ -145,6 +145,8 @@ class Scenario(_Common):
     fault: Fault
     # The id of the file, shared by all of its faults.
     source_id: str
+    # Empty in results recorded before Phase 6.
+    source_file: str = ""
 
     @property
     def caller(self) -> str:
@@ -163,6 +165,7 @@ def load_scenarios(path: Path, fault_types: set[str] | None = None) -> list[Scen
         Scenario(
             id=f"{source.id}-{fault.type.replace('_', '-')}",
             source_id=source.id,
+            source_file=path.as_posix(),
             fault=fault,
             **shared,
         )

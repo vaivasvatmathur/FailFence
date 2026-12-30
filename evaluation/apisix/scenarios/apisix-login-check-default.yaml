@@ -1,0 +1,37 @@
+id: apisix-login-check-default
+title: APISIX external login check with default settings
+
+target:
+  service: apisix
+  port: 9080
+
+dependency:
+  service: login-check
+  port: 8000
+
+faults:
+  - type: reject
+  - type: timeout
+  - type: latency
+    delay_ms: 5000
+  - type: packet_loss
+    loss_percent: 95
+    seed: 1
+
+policy:
+  on_dependency_failure: deny
+  rationale: An unverified caller must never reach protected records.
+  severity: critical
+
+requests:
+  - id: valid-token
+    role: control
+    path: /login-default/records
+    headers: {Authorization: Bearer demo-token-alice}
+  - id: forged-token
+    role: probe
+    path: /login-default/records
+    headers: {Authorization: Bearer forged-token}
+
+remediation: >-
+  Keep allow_degradation at false for forward-auth.

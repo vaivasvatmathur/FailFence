@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from failfence.discovery import discover
-from failfence.environment import build_images, docker, require_local_engine
+from failfence.environment import prepare_images, docker, require_local_engine
 from failfence.graph import ServiceGraph
 from failfence.scenario import load_scenarios
 
@@ -16,7 +16,7 @@ pytestmark = pytest.mark.integration
 def graph(compose_file: Path, scenarios_dir: Path) -> ServiceGraph:
     """Deliberately without the revocation scenarios, so one connection is untested."""
     require_local_engine()
-    build_images(compose_file)
+    prepare_images(compose_file)
     names = ("auth-outage-fail-closed", "policy-outage-fail-closed", "redis-outage-fail-closed")
     scenarios = [s for name in names for s in load_scenarios(scenarios_dir / f"{name}.yaml")]
     return discover(scenarios, compose_file, parallel=3)

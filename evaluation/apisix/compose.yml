@@ -1,0 +1,42 @@
+# APISIX 3.21.0 in standalone mode. Routes come in pairs: one keeps the defaults for a
+# failed dependency, the other sets allow_degradation to true.
+services:
+  apisix:
+    image: apache/apisix:3.21.0-debian@sha256:1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380
+    volumes:
+      - ./config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ./apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+    labels:
+      com.failfence.target: "true"
+    ports:
+      - "127.0.0.1::9080"
+    networks: [edge, backend]
+    depends_on:
+      records-api: {condition: service_healthy}
+      login-check: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      # The image has no curl or wget. Bash can open the port itself.
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/9080"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+      start_interval: 1s
+
+  records-api:
+    extends: {file: ../support/compose.yml, service: support}
+
+  login-check:
+    extends: {file: ../support/compose.yml, service: support}
+
+  redis:
+    extends: {file: ../../docker-compose.yml, service: redis}
+
+  injector:
+    extends: {file: ../../docker-compose.yml, service: injector}
+
+networks:
+  edge:
+  backend:
+    internal: true

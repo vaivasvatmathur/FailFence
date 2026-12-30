@@ -93,6 +93,7 @@ def run_experiments(
                 scenario=scenario,
                 trials=completed,
                 results=results,
+                compose_file=compose_file.as_posix(),
                 findings=build_findings(scenario, completed, results, triage, date.today()),
             )
 

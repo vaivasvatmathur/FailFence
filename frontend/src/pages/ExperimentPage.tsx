@@ -91,7 +91,7 @@ function Detail({ experiment }: { experiment: Experiment }) {
 
       <section className="space-y-2">
         <h2>Reproduce</h2>
-        <p><Mono>python -m failfence run scenarios/{scenario.source_id}.yaml --fault {scenario.fault.type}</Mono></p>
+        <p><Mono>{experiment.reproduce}</Mono></p>
         <p className="text-muted">
           FailFence {experiment.tool_version}, Docker {experiment.docker_version}.{" "}
           <a href={`/api/experiments/${experiment.experiment_id}/report`} download>Download report</a>

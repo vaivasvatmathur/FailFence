@@ -1,0 +1,32 @@
+_format_version: "3.0"
+
+services:
+  - name: records
+    url: http://records-api:8000
+    routes:
+      - name: default-settings
+        paths: [/default]
+        plugins:
+          - name: key-auth
+          - name: rate-limiting
+            config: &limit
+              policy: redis
+              limit_by: credential
+              # The longest window, so that it cannot roll over during a trial.
+              year: 5
+              redis: {host: redis, port: 6379}
+      - name: strict-settings
+        paths: [/strict]
+        plugins:
+          - name: key-auth
+          - name: rate-limiting
+            config:
+              <<: *limit
+              fault_tolerant: false
+
+# Local fixtures, not real credentials.
+consumers:
+  - username: within-limit
+    keyauth_credentials: [{key: demo-key-within-limit}]
+  - username: over-limit
+    keyauth_credentials: [{key: demo-key-over-limit}]

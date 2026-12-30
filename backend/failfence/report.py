@@ -12,14 +12,14 @@ from failfence.scenario import describe_fault
 logger = logging.getLogger(__name__)
 
 
-def write_report(experiment: Experiment, output: Path, scenario_path: Path) -> Path:
+def write_report(experiment: Experiment, output: Path) -> Path:
     directory = output / f"{experiment.scenario.id}-{experiment.experiment_id}"
     directory.mkdir(parents=True)
     (directory / "experiment.json").write_text(
         experiment.model_dump_json(indent=2), encoding="utf-8"
     )
     report = directory / "report.md"
-    report.write_text(render_markdown(experiment, scenario_path), encoding="utf-8")
+    report.write_text(render_markdown(experiment), encoding="utf-8")
     return report
 
 
@@ -33,7 +33,7 @@ def load_experiments(output: Path) -> list[Experiment]:
     return experiments
 
 
-def render_markdown(experiment: Experiment, scenario_path: Path) -> str:
+def render_markdown(experiment: Experiment) -> str:
     scenario = experiment.scenario
     per_state = Counter(trial.cache_state for trial in experiment.trials)
     lines = [
@@ -51,7 +51,7 @@ def render_markdown(experiment: Experiment, scenario_path: Path) -> str:
     lines += [f"- **{r.spec_id}: {r.classification}.** {r.reason}" for r in experiment.results]
 
     for finding in experiment.findings:
-        lines += _render_finding(finding, scenario_path, experiment, max(per_state.values()))
+        lines += _render_finding(finding, experiment)
 
     lines += [
         "",
@@ -74,9 +74,7 @@ def render_markdown(experiment: Experiment, scenario_path: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _render_finding(
-    finding: Finding, scenario_path: Path, experiment: Experiment, trials: int
-) -> list[str]:
+def _render_finding(finding: Finding, experiment: Experiment) -> list[str]:
     return [
         "",
         f"## Finding {finding.fingerprint}: {finding.title}",
@@ -97,8 +95,7 @@ def _render_finding(
         "### Reproduce",
         "",
         "```",
-        f'python -m failfence run "{scenario_path.as_posix()}" '
-        f"--fault {experiment.scenario.fault.type} --trials {trials}",
+        experiment.reproduce,
         "```",
         "",
         "### Remediation",

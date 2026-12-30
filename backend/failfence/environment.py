@@ -47,8 +47,11 @@ def require_local_engine() -> str:
     return docker("version", "--format", "{{.Server.Version}}")
 
 
-def build_images(compose_file: Path) -> None:
-    docker("compose", "-f", str(compose_file), "--profile", "tools", "build", timeout=600)
+def prepare_images(compose_file: Path) -> None:
+    """Build local images and pull missing ones, so that trials never wait for either."""
+    compose = ("compose", "-f", str(compose_file), "--profile", "tools")
+    docker(*compose, "build", timeout=600)
+    docker(*compose, "pull", "--ignore-buildable", "--policy", "missing", "--quiet", timeout=600)
 
 
 def compose_model(compose_file: Path) -> dict[str, Any]:

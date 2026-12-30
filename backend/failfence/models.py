@@ -1,11 +1,14 @@
 """Records produced by an experiment."""
 
+from collections import Counter
 from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, computed_field
 
 from failfence.scenario import Scenario
+
+DEFAULT_COMPOSE_FILE = "docker-compose.yml"
 
 
 class Phase(StrEnum):
@@ -180,3 +183,18 @@ class Experiment(BaseModel):
     trials: list[Trial]
     results: list[ProbeResult]
     findings: list[Finding]
+    compose_file: str = DEFAULT_COMPOSE_FILE
+
+    @computed_field
+    @property
+    def reproduce(self) -> str:
+        """The command that repeats this experiment."""
+        target = ""
+        if self.compose_file != DEFAULT_COMPOSE_FILE:
+            target = f'--compose-file "{self.compose_file}" '
+        file = self.scenario.source_file or f"scenarios/{self.scenario.source_id}.yaml"
+        trials = max(Counter(trial.cache_state for trial in self.trials).values(), default=1)
+        return (
+            f'python -m failfence {target}run "{file}" '
+            f"--fault {self.scenario.fault.type} --trials {trials}"
+        )

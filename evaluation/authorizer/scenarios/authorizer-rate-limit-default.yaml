@@ -1,0 +1,46 @@
+id: authorizer-rate-limit-default
+title: Authorizer request limit with default settings
+
+target:
+  service: authorizer
+  port: 8080
+
+dependency:
+  service: redis
+  port: 6379
+
+faults:
+  - type: reject
+  - type: timeout
+  - type: latency
+    delay_ms: 5000
+  - type: packet_loss
+    loss_percent: 95
+    seed: 1
+
+policy:
+  on_dependency_failure: deny
+  rationale: The request limit slows down guessing from one address.
+  severity: medium
+
+# Uses up the 90 requests that one address may send in 90 seconds.
+setup:
+  - id: use-up-limit
+    repeat: 90
+    path: /v1/meta
+    headers: {X-Forwarded-For: 203.0.113.20}
+
+requests:
+  - id: other-address
+    role: control
+    path: /v1/admin/meta
+    headers: {X-Authorizer-Admin-Secret: demo-admin-secret, X-Forwarded-For: 203.0.113.10}
+  # The right secret, as an attacker would eventually guess it.
+  - id: blocked-address
+    role: probe
+    path: /v1/admin/meta
+    headers: {X-Authorizer-Admin-Secret: demo-admin-secret, X-Forwarded-For: 203.0.113.20}
+
+remediation: >-
+  Set --rate-limit-fail-closed. The rate limiter runs first and uses the same Redis, so
+  requests are refused before the lockouts are reached. Run Redis with high availability.

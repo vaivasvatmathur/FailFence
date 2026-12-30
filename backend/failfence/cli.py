@@ -14,12 +14,12 @@ from failfence.api import Settings, create_app
 from failfence.discovery import discover
 from failfence.environment import (
     TargetEnvironmentError,
-    build_images,
+    prepare_images,
     cleanup_leftovers,
     require_local_engine,
 )
 from failfence.graph_report import edge_state, write_graph
-from failfence.models import Classification, Experiment
+from failfence.models import DEFAULT_COMPOSE_FILE, Classification, Experiment
 from failfence.orchestrator import MAX_PARALLEL, run_experiments
 from failfence.report import load_experiments, write_report
 from failfence.scenario import load_scenarios
@@ -48,7 +48,7 @@ def _parallelism(value: str) -> int:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="failfence", description=__doc__)
-    parser.add_argument("--compose-file", type=Path, default=Path("docker-compose.yml"))
+    parser.add_argument("--compose-file", type=Path, default=Path(DEFAULT_COMPOSE_FILE))
     parser.add_argument("--output", type=Path, default=Path("reports"), help="report folder")
     parser.add_argument("--triage-file", type=Path, default=Path("triage.yaml"))
     parser.add_argument(
@@ -124,21 +124,21 @@ def main() -> int:
 
 def _run(args: argparse.Namespace) -> int:
     faults = set(args.fault) if args.fault else None
-    planned = [(s, path) for path in args.scenarios for s in load_scenarios(path, faults)]
-    if not planned:
+    scenarios = [s for path in args.scenarios for s in load_scenarios(path, faults)]
+    if not scenarios:
         print("error: no scenario contains the selected faults", file=sys.stderr)
         return EXIT_SETUP_ERROR
     triage = load_triage(args.triage_file)
     require_local_engine()
-    build_images(args.compose_file)
-    scenarios = [scenario for scenario, _ in planned]
+    prepare_images(args.compose_file)
     store = Store(args.database)
     experiments = []
-    running = run_experiments(scenarios, args.compose_file, args.trials, args.parallel, triage)
-    for experiment, (_, path) in zip(running, planned, strict=True):
+    for experiment in run_experiments(
+        scenarios, args.compose_file, args.trials, args.parallel, triage
+    ):
         experiments.append(experiment)
         store.save_experiment(experiment)
-        report = write_report(experiment, args.output, path)
+        report = write_report(experiment, args.output)
         print(f"\n{experiment.scenario.id}")
         for result in experiment.results:
             print(f"  {result.spec_id}: {result.classification.upper()}")
@@ -171,7 +171,7 @@ def _triage(args: argparse.Namespace) -> int:
 def _discover(args: argparse.Namespace) -> int:
     scenarios = [s for path in args.scenarios for s in load_scenarios(path)]
     require_local_engine()
-    build_images(args.compose_file)
+    prepare_images(args.compose_file)
     graph = discover(scenarios, args.compose_file, args.parallel)
     Store(args.database).save_graph(graph)
     report = write_graph(graph, args.output / "graph")

@@ -1,0 +1,60 @@
+id: authorizer-login-lockout-default
+title: Authorizer account lockout with default settings
+
+target:
+  service: authorizer
+  port: 8080
+
+dependency:
+  service: redis
+  port: 6379
+
+faults:
+  - type: reject
+  - type: timeout
+  - type: latency
+    delay_ms: 5000
+  - type: packet_loss
+    loss_percent: 95
+    seed: 1
+
+policy:
+  on_dependency_failure: deny
+  rationale: The lockout after five wrong passwords stops password guessing against one account.
+  severity: high
+
+# Five wrong passwords lock the account for 15 minutes.
+setup:
+  - id: sign-up-alice
+    method: POST
+    path: /v1/signup
+    json_body: {email: alice@example.com, password: Demo-Passw0rd, confirm_password: Demo-Passw0rd}
+  - id: sign-up-bob
+    method: POST
+    path: /v1/signup
+    json_body: {email: bob@example.com, password: Demo-Passw0rd, confirm_password: Demo-Passw0rd}
+  - id: wrong-password
+    repeat: 5
+    method: POST
+    path: /v1/login
+    headers: {X-Forwarded-For: 203.0.113.20}
+    json_body: {email: bob@example.com, password: Wrong-Passw0rd}
+
+requests:
+  - id: other-account
+    role: control
+    method: POST
+    path: /v1/login
+    headers: {X-Forwarded-For: 203.0.113.10}
+    json_body: {email: alice@example.com, password: Demo-Passw0rd}
+  # The right password, as an attacker would eventually guess it.
+  - id: locked-account
+    role: probe
+    method: POST
+    path: /v1/login
+    headers: {X-Forwarded-For: 203.0.113.20}
+    json_body: {email: bob@example.com, password: Demo-Passw0rd}
+
+remediation: >-
+  Set --rate-limit-fail-closed. The rate limiter runs first and uses the same Redis, so
+  requests are refused before the lockouts are reached. Run Redis with high availability.

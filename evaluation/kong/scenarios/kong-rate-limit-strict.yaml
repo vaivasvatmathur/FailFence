@@ -1,0 +1,44 @@
+id: kong-rate-limit-strict
+title: Kong rate limit with fault_tolerant set to false
+
+target:
+  service: kong
+  port: 8000
+
+dependency:
+  service: redis
+  port: 6379
+
+faults:
+  - type: reject
+  - type: timeout
+  - type: latency
+    delay_ms: 5000
+  - type: packet_loss
+    loss_percent: 95
+    seed: 1
+
+policy:
+  on_dependency_failure: deny
+  rationale: A request limit that protects against guessing or scraping must hold during an outage.
+  severity: medium
+
+# Uses up the yearly or daily limit of one client.
+setup:
+  - id: use-up-limit
+    repeat: 5
+    path: /strict/records
+    headers: {apikey: demo-key-over-limit}
+
+requests:
+  - id: client-within-limit
+    role: control
+    path: /strict/records
+    headers: {apikey: demo-key-within-limit}
+  - id: client-over-limit
+    role: probe
+    path: /strict/records
+    headers: {apikey: demo-key-over-limit}
+
+remediation: >-
+  Set fault_tolerant to false on routes where the limit is a security control.

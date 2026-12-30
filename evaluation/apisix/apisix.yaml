@@ -1,0 +1,51 @@
+upstreams:
+  - id: records
+    type: roundrobin
+    nodes: {"records-api:8000": 1}
+
+routes:
+  - id: limit-default
+    uri: /limit-default/*
+    upstream_id: records
+    plugins:
+      key-auth: {}
+      limit-count: &limit
+        count: 5
+        time_window: 86400
+        key_type: var
+        key: consumer_name
+        rejected_code: 429
+        policy: redis
+        redis_host: redis
+  - id: limit-degraded
+    uri: /limit-degraded/*
+    upstream_id: records
+    plugins:
+      key-auth: {}
+      limit-count:
+        <<: *limit
+        allow_degradation: true
+  - id: login-default
+    uri: /login-default/*
+    upstream_id: records
+    plugins:
+      forward-auth: &login
+        uri: http://login-check:8000/verify
+        request_headers: [Authorization]
+  - id: login-degraded
+    uri: /login-degraded/*
+    upstream_id: records
+    plugins:
+      forward-auth:
+        <<: *login
+        allow_degradation: true
+
+# Local fixtures, not real credentials.
+consumers:
+  - username: within_limit
+    plugins:
+      key-auth: {key: demo-key-within-limit}
+  - username: over_limit
+    plugins:
+      key-auth: {key: demo-key-over-limit}
+#END

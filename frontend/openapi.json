@@ -156,6 +156,11 @@
       },
       "Experiment": {
         "properties": {
+          "compose_file": {
+            "default": "docker-compose.yml",
+            "title": "Compose File",
+            "type": "string"
+          },
           "docker_version": {
             "title": "Docker Version",
             "type": "string"
@@ -170,6 +175,12 @@
             },
             "title": "Findings",
             "type": "array"
+          },
+          "reproduce": {
+            "description": "The command that repeats this experiment.",
+            "readOnly": true,
+            "title": "Reproduce",
+            "type": "string"
           },
           "results": {
             "items": {
@@ -206,7 +217,8 @@
           "scenario",
           "trials",
           "results",
-          "findings"
+          "findings",
+          "reproduce"
         ],
         "title": "Experiment",
         "type": "object"
@@ -1049,6 +1061,11 @@
             },
             "title": "Setup",
             "type": "array"
+          },
+          "source_file": {
+            "default": "",
+            "title": "Source File",
+            "type": "string"
           },
           "source_id": {
             "title": "Source Id",

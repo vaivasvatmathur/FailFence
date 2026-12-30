@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from failfence.environment import TargetStack, build_images, docker, require_local_engine
+from failfence.environment import TargetStack, prepare_images, docker, require_local_engine
 from failfence.injector import FaultInjector
 from failfence.models import Classification, FaultEvidence, ProbeOutcome
 from failfence.oracle import fault_verified
@@ -41,7 +41,7 @@ EXPECTED = {
 @pytest.fixture(scope="module")
 def images(compose_file: Path) -> None:
     require_local_engine()
-    build_images(compose_file)
+    prepare_images(compose_file)
 
 
 @pytest.mark.parametrize("name", EXPECTED)
