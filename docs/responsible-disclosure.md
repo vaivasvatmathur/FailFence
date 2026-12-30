@@ -37,4 +37,4 @@ documented or reported it yet. Look in the docs, source comments, issues and adv
 | Kong 3.9.5 | The rate limit fails open by default | Documented (`fault_tolerant`), nothing to report |
 | APISIX 3.21.0 | Fails open with `allow_degradation` | Documented, nothing to report |
 | Authorizer 2.5.4 | Rate limit and lockouts stop working when Redis refuses connections | Deliberate, going by the source comments and the `--rate-limit-fail-closed` flag |
-| Authorizer 2.5.4 | Requests hang when Redis goes silent | Not reported yet. I didn't find it documented, but haven't searched everything. It affects availability and needs a network failure. It was published here before this page existed |
+| Authorizer 2.5.4 | Requests hang when Redis goes silent | Reported privately to the maintainers on 30 December 2026, waiting for a reply. It affects availability and needs a network failure. It was published here before this page existed |
