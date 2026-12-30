@@ -20,6 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.4"]
+browser = ["pytest-playwright>=0.7,<1"]
 
 [project.scripts]
 failfence = "failfence.cli:main"
@@ -28,6 +29,8 @@ failfence = "failfence.cli:main"
 where = ["backend"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+# tests/browser needs an extra install, so it only runs when named.
+testpaths = ["tests/unit", "tests/integration"]
+pythonpath = ["tests/unit"]
 addopts = "--strict-markers"
 markers = ["integration: runs real experiments and needs a running local Docker engine"]

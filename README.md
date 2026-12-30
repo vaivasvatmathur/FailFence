@@ -150,7 +150,16 @@ python -m pytest -m "not integration"   # quick, no Docker needed
 python -m pytest -m integration         # runs real experiments in Docker
 ```
 
-GitHub Actions runs both on every push.
+The dashboard has its own browser tests. They click through the built pages in a real browser, with the
+real API behind them and made-up trials instead of containers:
+
+```powershell
+python -m pip install -e ".[browser]"
+npm --prefix frontend run build
+python -m pytest tests/browser --browser-channel msedge   # or chrome
+```
+
+GitHub Actions runs all of them on every push.
 
 For frontend work, run `python -m failfence serve` and `npm --prefix frontend run dev` side by side.
 If you change the API, run `python scripts/export_openapi.py` and `npm --prefix frontend run types`.

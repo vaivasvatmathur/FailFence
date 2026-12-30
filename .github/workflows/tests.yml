@@ -31,7 +31,7 @@ jobs:
       - run: python -m pytest -m "not integration"
 
   dashboard:
-    name: Dashboard build
+    name: Dashboard build and browser tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -48,6 +48,14 @@ jobs:
       - name: Check that the generated types are up to date
         run: npm run types && git diff --exit-code
       - run: npm run build
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -e ".[dev,browser]"
+        working-directory: .
+      # The runner already has Chrome, so no browser is downloaded.
+      - run: python -m pytest tests/browser --browser-channel chrome
+        working-directory: .
 
   integration:
     name: Docker experiments (${{ matrix.name }})
