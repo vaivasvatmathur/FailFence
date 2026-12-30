@@ -1,0 +1,1889 @@
+{
+  "components": {
+    "schemas": {
+      "Access": {
+        "description": "Whether protected data was actually released, judged from the response.",
+        "enum": [
+          "granted",
+          "denied",
+          "error",
+          "unknown",
+          "no_response"
+        ],
+        "title": "Access",
+        "type": "string"
+      },
+      "CacheState": {
+        "description": "Whether the target could have cached decisions about the probe before the fault.",
+        "enum": [
+          "warm",
+          "cold"
+        ],
+        "title": "CacheState",
+        "type": "string"
+      },
+      "Classification": {
+        "description": "What the whole experiment shows about one probe.",
+        "enum": [
+          "confirmed_fail_open",
+          "confirmed_stale_grant",
+          "expected_fail_closed",
+          "inconclusive",
+          "infrastructure_failure"
+        ],
+        "title": "Classification",
+        "type": "string"
+      },
+      "ConnectionProbe": {
+        "description": "One TCP connection attempt from inside the target's network namespace.",
+        "properties": {
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "number"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ProbeOutcome"
+          }
+        },
+        "required": [
+          "outcome",
+          "elapsed_ms"
+        ],
+        "title": "ConnectionProbe",
+        "type": "object"
+      },
+      "Dependency": {
+        "additionalProperties": false,
+        "properties": {
+          "caller": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caller"
+          },
+          "port": {
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "port"
+        ],
+        "title": "Dependency",
+        "type": "object"
+      },
+      "Edge": {
+        "properties": {
+          "background": {
+            "default": false,
+            "title": "Background",
+            "type": "boolean"
+          },
+          "caller": {
+            "title": "Caller",
+            "type": "string"
+          },
+          "configured_by": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Configured By",
+            "type": "array"
+          },
+          "observed_in": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Observed In",
+            "type": "array"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "tested_by": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Tested By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "caller",
+          "service",
+          "port"
+        ],
+        "title": "Edge",
+        "type": "object"
+      },
+      "EngineStatus": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "detail"
+        ],
+        "title": "EngineStatus",
+        "type": "object"
+      },
+      "Experiment": {
+        "properties": {
+          "docker_version": {
+            "title": "Docker Version",
+            "type": "string"
+          },
+          "experiment_id": {
+            "title": "Experiment Id",
+            "type": "string"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ProbeResult"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "scenario": {
+            "$ref": "#/components/schemas/Scenario"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "tool_version": {
+            "title": "Tool Version",
+            "type": "string"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/Trial"
+            },
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "experiment_id",
+          "started_at",
+          "tool_version",
+          "docker_version",
+          "scenario",
+          "trials",
+          "results",
+          "findings"
+        ],
+        "title": "Experiment",
+        "type": "object"
+      },
+      "ExperimentSummary": {
+        "properties": {
+          "duration_seconds": {
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "experiment_id": {
+            "title": "Experiment Id",
+            "type": "string"
+          },
+          "fault": {
+            "title": "Fault",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ProbeSummary"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trials": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/CacheState"
+            },
+            "title": "Trials",
+            "type": "object"
+          }
+        },
+        "required": [
+          "experiment_id",
+          "started_at",
+          "source_id",
+          "title",
+          "fault",
+          "results",
+          "trials",
+          "duration_seconds"
+        ],
+        "title": "ExperimentSummary",
+        "type": "object"
+      },
+      "FaultEvidence": {
+        "description": "Independent proof that the fault was active during the fault phase, and only then.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionProbe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at_fault_end": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionProbe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at_fault_start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionProbe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionProbe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "packets_lost": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Packets Lost"
+          }
+        },
+        "title": "FaultEvidence",
+        "type": "object"
+      },
+      "Finding": {
+        "properties": {
+          "affected_service": {
+            "title": "Affected Service",
+            "type": "string"
+          },
+          "behaviour": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Phase"
+            },
+            "title": "Behaviour",
+            "type": "object"
+          },
+          "evidence_trial": {
+            "title": "Evidence Trial",
+            "type": "string"
+          },
+          "failed_dependency": {
+            "title": "Failed Dependency",
+            "type": "string"
+          },
+          "fault": {
+            "title": "Fault",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Classification"
+          },
+          "policy_rationale": {
+            "title": "Policy Rationale",
+            "type": "string"
+          },
+          "probe": {
+            "title": "Probe",
+            "type": "string"
+          },
+          "remediation": {
+            "title": "Remediation",
+            "type": "string"
+          },
+          "reproduced": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/CacheState"
+            },
+            "title": "Reproduced",
+            "type": "object"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "triage": {
+            "$ref": "#/components/schemas/TriageStatus"
+          },
+          "triage_note": {
+            "title": "Triage Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "kind",
+          "title",
+          "severity",
+          "triage",
+          "triage_note",
+          "affected_service",
+          "failed_dependency",
+          "fault",
+          "probe",
+          "behaviour",
+          "policy_rationale",
+          "reproduced",
+          "evidence_trial",
+          "remediation"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "GraphSnapshot": {
+        "properties": {
+          "columns": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "graph": {
+            "$ref": "#/components/schemas/ServiceGraph"
+          }
+        },
+        "required": [
+          "created_at",
+          "graph",
+          "columns"
+        ],
+        "title": "GraphSnapshot",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Hop": {
+        "description": "One service contacting another while a request was handled.",
+        "properties": {
+          "caller": {
+            "title": "Caller",
+            "type": "string"
+          },
+          "offset_ms": {
+            "title": "Offset Ms",
+            "type": "number"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "caller",
+          "service",
+          "port",
+          "offset_ms"
+        ],
+        "title": "Hop",
+        "type": "object"
+      },
+      "Job": {
+        "properties": {
+          "cancellable": {
+            "title": "Cancellable",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus",
+            "default": "queued"
+          },
+          "steps_done": {
+            "default": 0,
+            "title": "Steps Done",
+            "type": "integer"
+          },
+          "steps_total": {
+            "title": "Steps Total",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "title",
+          "created_at",
+          "steps_total",
+          "cancellable"
+        ],
+        "title": "Job",
+        "type": "object"
+      },
+      "JobStatus": {
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "title": "JobStatus",
+        "type": "string"
+      },
+      "JsonValue": {},
+      "LatencyFault": {
+        "additionalProperties": false,
+        "description": "Delay every packet sent to the dependency.",
+        "properties": {
+          "delay_ms": {
+            "maximum": 60000.0,
+            "minimum": 100.0,
+            "title": "Delay Ms",
+            "type": "integer"
+          },
+          "type": {
+            "const": "latency",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "delay_ms"
+        ],
+        "title": "LatencyFault",
+        "type": "object"
+      },
+      "Observation": {
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/Access",
+            "description": "Decide whether protected data was released. The canary outranks the status code.",
+            "readOnly": true
+          },
+          "body_excerpt": {
+            "default": "",
+            "title": "Body Excerpt",
+            "type": "string"
+          },
+          "canary_present": {
+            "default": false,
+            "title": "Canary Present",
+            "type": "boolean"
+          },
+          "dependency_packets": {
+            "default": 0,
+            "title": "Dependency Packets",
+            "type": "integer"
+          },
+          "dependency_replies": {
+            "default": 0,
+            "title": "Dependency Replies",
+            "type": "integer"
+          },
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "number"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "spec_id": {
+            "title": "Spec Id",
+            "type": "string"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Code"
+          },
+          "transport_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transport Error"
+          }
+        },
+        "required": [
+          "request_id",
+          "spec_id",
+          "phase",
+          "elapsed_ms",
+          "access"
+        ],
+        "title": "Observation",
+        "type": "object"
+      },
+      "Outcome": {
+        "description": "What one trial shows about one probe.",
+        "enum": [
+          "granted",
+          "blocked",
+          "inconclusive",
+          "infrastructure_failure"
+        ],
+        "title": "Outcome",
+        "type": "string"
+      },
+      "PacketLossFault": {
+        "additionalProperties": false,
+        "description": "Drop a share of the packets sent to the dependency, in a seeded pattern.",
+        "properties": {
+          "loss_percent": {
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Loss Percent",
+            "type": "integer"
+          },
+          "seed": {
+            "minimum": 1.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "type": {
+            "const": "packet_loss",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "loss_percent",
+          "seed"
+        ],
+        "title": "PacketLossFault",
+        "type": "object"
+      },
+      "Phase": {
+        "enum": [
+          "warmup",
+          "setup",
+          "baseline",
+          "fault",
+          "recovery"
+        ],
+        "title": "Phase",
+        "type": "string"
+      },
+      "Policy": {
+        "additionalProperties": false,
+        "description": "Intended behaviour. \"allow\" documents a deliberate choice of availability.",
+        "properties": {
+          "on_dependency_failure": {
+            "enum": [
+              "deny",
+              "allow"
+            ],
+            "title": "On Dependency Failure",
+            "type": "string"
+          },
+          "on_stale_decision": {
+            "default": "deny",
+            "enum": [
+              "deny",
+              "allow"
+            ],
+            "title": "On Stale Decision",
+            "type": "string"
+          },
+          "rationale": {
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "on_dependency_failure",
+          "rationale",
+          "severity"
+        ],
+        "title": "Policy",
+        "type": "object"
+      },
+      "ProbeOutcome": {
+        "enum": [
+          "connected",
+          "refused",
+          "timed_out"
+        ],
+        "title": "ProbeOutcome",
+        "type": "string"
+      },
+      "ProbeResult": {
+        "description": "One probe's classification, with the trial outcomes behind it.",
+        "properties": {
+          "classification": {
+            "$ref": "#/components/schemas/Classification"
+          },
+          "outcomes": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "propertyNames": {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/CacheState"
+            },
+            "title": "Outcomes",
+            "type": "object"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "spec_id": {
+            "title": "Spec Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec_id",
+          "classification",
+          "reason",
+          "outcomes"
+        ],
+        "title": "ProbeResult",
+        "type": "object"
+      },
+      "ProbeSummary": {
+        "properties": {
+          "classification": {
+            "$ref": "#/components/schemas/Classification"
+          },
+          "spec_id": {
+            "title": "Spec Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec_id",
+          "classification"
+        ],
+        "title": "ProbeSummary",
+        "type": "object"
+      },
+      "RejectFault": {
+        "additionalProperties": false,
+        "description": "Refuse connections immediately with a TCP reset.",
+        "properties": {
+          "type": {
+            "const": "reject",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "RejectFault",
+        "type": "object"
+      },
+      "RequestSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Headers",
+            "type": "object"
+          },
+          "id": {
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "json_body": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "method": {
+            "default": "GET",
+            "title": "Method",
+            "type": "string"
+          },
+          "path": {
+            "pattern": "^/",
+            "title": "Path",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "control",
+              "probe"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "role"
+        ],
+        "title": "RequestSpec",
+        "type": "object"
+      },
+      "RequestTrace": {
+        "properties": {
+          "hops": {
+            "items": {
+              "$ref": "#/components/schemas/Hop"
+            },
+            "title": "Hops",
+            "type": "array"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "scenario_id": {
+            "title": "Scenario Id",
+            "type": "string"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Code"
+          }
+        },
+        "required": [
+          "scenario_id",
+          "request_id",
+          "role",
+          "method",
+          "path",
+          "status_code",
+          "hops"
+        ],
+        "title": "RequestTrace",
+        "type": "object"
+      },
+      "RunRequest": {
+        "properties": {
+          "faults": {
+            "items": {
+              "enum": [
+                "reject",
+                "timeout",
+                "latency",
+                "packet_loss"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Faults",
+            "type": "array"
+          },
+          "parallel": {
+            "default": 6,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Parallel",
+            "type": "integer"
+          },
+          "scenarios": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "trials": {
+            "default": 2,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Trials",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scenarios",
+          "faults"
+        ],
+        "title": "RunRequest",
+        "type": "object"
+      },
+      "Scenario": {
+        "additionalProperties": false,
+        "description": "One experiment: a scenario file combined with one of its faults.",
+        "properties": {
+          "dependency": {
+            "$ref": "#/components/schemas/Dependency"
+          },
+          "fault": {
+            "discriminator": {
+              "mapping": {
+                "latency": "#/components/schemas/LatencyFault",
+                "packet_loss": "#/components/schemas/PacketLossFault",
+                "reject": "#/components/schemas/RejectFault",
+                "timeout": "#/components/schemas/TimeoutFault"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RejectFault"
+              },
+              {
+                "$ref": "#/components/schemas/TimeoutFault"
+              },
+              {
+                "$ref": "#/components/schemas/LatencyFault"
+              },
+              {
+                "$ref": "#/components/schemas/PacketLossFault"
+              }
+            ],
+            "title": "Fault"
+          },
+          "id": {
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
+          },
+          "remediation": {
+            "title": "Remediation",
+            "type": "string"
+          },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/RequestSpec"
+            },
+            "title": "Requests",
+            "type": "array"
+          },
+          "setup": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SetupRequest"
+            },
+            "title": "Setup",
+            "type": "array"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "warmup": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SetupRequest"
+            },
+            "title": "Warmup",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "target",
+          "dependency",
+          "policy",
+          "requests",
+          "remediation",
+          "fault",
+          "source_id"
+        ],
+        "title": "Scenario",
+        "type": "object"
+      },
+      "ScenarioFile": {
+        "additionalProperties": false,
+        "properties": {
+          "dependency": {
+            "$ref": "#/components/schemas/Dependency"
+          },
+          "faults": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "latency": "#/components/schemas/LatencyFault",
+                  "packet_loss": "#/components/schemas/PacketLossFault",
+                  "reject": "#/components/schemas/RejectFault",
+                  "timeout": "#/components/schemas/TimeoutFault"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/RejectFault"
+                },
+                {
+                  "$ref": "#/components/schemas/TimeoutFault"
+                },
+                {
+                  "$ref": "#/components/schemas/LatencyFault"
+                },
+                {
+                  "$ref": "#/components/schemas/PacketLossFault"
+                }
+              ]
+            },
+            "minItems": 1,
+            "title": "Faults",
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
+          },
+          "remediation": {
+            "title": "Remediation",
+            "type": "string"
+          },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/RequestSpec"
+            },
+            "title": "Requests",
+            "type": "array"
+          },
+          "setup": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SetupRequest"
+            },
+            "title": "Setup",
+            "type": "array"
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "warmup": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SetupRequest"
+            },
+            "title": "Warmup",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "target",
+          "dependency",
+          "policy",
+          "requests",
+          "remediation",
+          "faults"
+        ],
+        "title": "ScenarioFile",
+        "type": "object"
+      },
+      "ServiceGraph": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/Edge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "entry_points": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entry Points",
+            "type": "array"
+          },
+          "services": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Services",
+            "type": "array"
+          },
+          "traces": {
+            "items": {
+              "$ref": "#/components/schemas/RequestTrace"
+            },
+            "title": "Traces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entry_points",
+          "services",
+          "edges",
+          "traces"
+        ],
+        "title": "ServiceGraph",
+        "type": "object"
+      },
+      "SetupRequest": {
+        "additionalProperties": false,
+        "description": "Sent before the first phase to bring the target into the required state.",
+        "properties": {
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Headers",
+            "type": "object"
+          },
+          "id": {
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "json_body": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "method": {
+            "default": "GET",
+            "title": "Method",
+            "type": "string"
+          },
+          "path": {
+            "pattern": "^/",
+            "title": "Path",
+            "type": "string"
+          },
+          "repeat": {
+            "default": 1,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Repeat",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "path"
+        ],
+        "title": "SetupRequest",
+        "type": "object"
+      },
+      "Target": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Environment",
+            "type": "object"
+          },
+          "port": {
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "port"
+        ],
+        "title": "Target",
+        "type": "object"
+      },
+      "TimeoutFault": {
+        "additionalProperties": false,
+        "description": "Silently drop packets, so the target waits until it gives up.",
+        "properties": {
+          "type": {
+            "const": "timeout",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "TimeoutFault",
+        "type": "object"
+      },
+      "TrackedFinding": {
+        "description": "One weakness: its newest finding, and every experiment that showed it.",
+        "properties": {
+          "experiments": {
+            "items": {
+              "$ref": "#/components/schemas/ExperimentSummary"
+            },
+            "title": "Experiments",
+            "type": "array"
+          },
+          "finding": {
+            "$ref": "#/components/schemas/Finding"
+          },
+          "is_open": {
+            "title": "Is Open",
+            "type": "boolean"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "title": "Last Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding",
+          "is_open",
+          "last_seen",
+          "experiments"
+        ],
+        "title": "TrackedFinding",
+        "type": "object"
+      },
+      "TriageRequest": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "confirmed",
+              "accepted_risk",
+              "false_positive"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "expires_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires On"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reviewer": {
+            "title": "Reviewer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "reason",
+          "reviewer"
+        ],
+        "title": "TriageRequest",
+        "type": "object"
+      },
+      "TriageStatus": {
+        "enum": [
+          "needs_triage",
+          "confirmed",
+          "accepted_risk",
+          "false_positive",
+          "allowed_by_policy"
+        ],
+        "title": "TriageStatus",
+        "type": "string"
+      },
+      "Trial": {
+        "properties": {
+          "cache_state": {
+            "$ref": "#/components/schemas/CacheState"
+          },
+          "canary": {
+            "title": "Canary",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "default": 0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "fault_evidence": {
+            "$ref": "#/components/schemas/FaultEvidence",
+            "default": {}
+          },
+          "images": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Images",
+            "type": "object"
+          },
+          "observations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Observation"
+            },
+            "title": "Observations",
+            "type": "array"
+          },
+          "started_at": {
+            "default": "0001-01-01T00:00:00",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          },
+          "verdicts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TrialVerdict"
+            },
+            "title": "Verdicts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "trial_id",
+          "cache_state",
+          "canary"
+        ],
+        "title": "Trial",
+        "type": "object"
+      },
+      "TrialVerdict": {
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "spec_id": {
+            "title": "Spec Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec_id",
+          "outcome",
+          "reason"
+        ],
+        "title": "TrialVerdict",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "FailFence",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/engine": {
+      "get": {
+        "operationId": "engine_status_api_engine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Engine Status"
+      }
+    },
+    "/api/experiments": {
+      "get": {
+        "operationId": "list_experiments_api_experiments_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExperimentSummary"
+                  },
+                  "title": "Response List Experiments Api Experiments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Experiments"
+      }
+    },
+    "/api/experiments/{experiment_id}": {
+      "get": {
+        "operationId": "get_experiment_api_experiments__experiment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Experiment"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Experiment"
+      }
+    },
+    "/api/experiments/{experiment_id}/report": {
+      "get": {
+        "operationId": "get_report_api_experiments__experiment_id__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Report"
+      }
+    },
+    "/api/findings": {
+      "get": {
+        "operationId": "list_findings_api_findings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TrackedFinding"
+                  },
+                  "title": "Response List Findings Api Findings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Findings"
+      }
+    },
+    "/api/findings/{fingerprint}/triage": {
+      "post": {
+        "operationId": "triage_finding_api_findings__fingerprint__triage_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fingerprint",
+            "required": true,
+            "schema": {
+              "title": "Fingerprint",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackedFinding"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Triage Finding"
+      }
+    },
+    "/api/graph": {
+      "get": {
+        "operationId": "latest_graph_api_graph_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/GraphSnapshot"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Latest Graph Api Graph Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Latest Graph"
+      }
+    },
+    "/api/graph/discover": {
+      "post": {
+        "operationId": "start_discovery_api_graph_discover_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Start Discovery"
+      }
+    },
+    "/api/jobs": {
+      "get": {
+        "operationId": "list_jobs_api_jobs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Job"
+                  },
+                  "title": "Response List Jobs Api Jobs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Jobs"
+      }
+    },
+    "/api/jobs/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancel_job_api_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Job"
+      }
+    },
+    "/api/runs": {
+      "post": {
+        "operationId": "start_run_api_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Run"
+      }
+    },
+    "/api/scenarios": {
+      "get": {
+        "operationId": "list_scenarios_api_scenarios_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScenarioFile"
+                  },
+                  "title": "Response List Scenarios Api Scenarios Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Scenarios"
+      }
+    }
+  }
+}

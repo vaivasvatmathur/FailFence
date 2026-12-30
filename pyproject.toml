@@ -7,7 +7,13 @@ name = "failfence"
 version = "0.1.0"
 description = "Fault-injection framework that detects fail-open security controls"
 requires-python = ">=3.12"
-dependencies = ["httpx>=0.28,<1", "pydantic>=2.12,<3", "pyyaml>=6.0.3,<7"]
+dependencies = [
+    "fastapi>=0.115,<1",
+    "httpx>=0.28,<1",
+    "pydantic>=2.12,<3",
+    "pyyaml>=6.0.3,<7",
+    "uvicorn>=0.34,<1",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.4"]

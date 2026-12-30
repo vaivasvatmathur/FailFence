@@ -6,9 +6,11 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import uvicorn
 from pydantic import ValidationError
 from yaml import YAMLError
 
+from failfence.api import Settings, create_app
 from failfence.discovery import discover
 from failfence.environment import (
     TargetEnvironmentError,
@@ -18,20 +20,16 @@ from failfence.environment import (
 )
 from failfence.graph_report import edge_state, write_graph
 from failfence.models import Classification, Experiment
-from failfence.orchestrator import run_experiments
+from failfence.orchestrator import MAX_PARALLEL, run_experiments
 from failfence.report import load_experiments, write_report
 from failfence.scenario import load_scenarios
+from failfence.store import Store
 from failfence.triage import TriageDecision, load_triage, record_decision
 
 EXIT_OK = 0
 EXIT_OPEN_FINDING = 1
 EXIT_NO_VERDICT = 2
 EXIT_SETUP_ERROR = 3
-
-
-# Each stack uses two networks, and Docker's default address pools hold about 30, which other
-# projects on the machine need too.
-MAX_PARALLEL = 10
 
 
 def _positive(value: str) -> int:
@@ -53,6 +51,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--compose-file", type=Path, default=Path("docker-compose.yml"))
     parser.add_argument("--output", type=Path, default=Path("reports"), help="report folder")
     parser.add_argument("--triage-file", type=Path, default=Path("triage.yaml"))
+    parser.add_argument(
+        "--database", type=Path, default=Path("reports/failfence.db"), help="experiment history"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     run = commands.add_parser("run", help="run one or more scenarios")
@@ -83,6 +84,12 @@ def _parser() -> argparse.ArgumentParser:
     discover_parser.add_argument("scenarios", type=Path, nargs="+")
     discover_parser.add_argument("--parallel", type=_parallelism, default=3)
 
+    serve = commands.add_parser("serve", help="start the local dashboard")
+    serve.add_argument("--port", type=int, default=8700)
+    serve.add_argument("--scenarios", type=Path, default=Path("scenarios"), help="scenario folder")
+
+    commands.add_parser("import", help="add the reports in the report folder to the history")
+
     commands.add_parser("cleanup", help="remove stacks left by an interrupted run")
     return parser
 
@@ -100,7 +107,14 @@ def main() -> int:
     args = _parser().parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    commands = {"run": _run, "triage": _triage, "discover": _discover, "cleanup": _cleanup}
+    commands = {
+        "run": _run,
+        "triage": _triage,
+        "discover": _discover,
+        "serve": _serve,
+        "import": _import,
+        "cleanup": _cleanup,
+    }
     try:
         return commands[args.command](args)
     except (TargetEnvironmentError, OSError, ValidationError, YAMLError) as exc:
@@ -118,8 +132,12 @@ def _run(args: argparse.Namespace) -> int:
     require_local_engine()
     build_images(args.compose_file)
     scenarios = [scenario for scenario, _ in planned]
-    experiments = run_experiments(scenarios, args.compose_file, args.trials, args.parallel, triage)
-    for experiment, (_, path) in zip(experiments, planned, strict=True):
+    store = Store(args.database)
+    experiments = []
+    running = run_experiments(scenarios, args.compose_file, args.trials, args.parallel, triage)
+    for experiment, (_, path) in zip(running, planned, strict=True):
+        experiments.append(experiment)
+        store.save_experiment(experiment)
         report = write_report(experiment, args.output, path)
         print(f"\n{experiment.scenario.id}")
         for result in experiment.results:
@@ -155,12 +173,36 @@ def _discover(args: argparse.Namespace) -> int:
     require_local_engine()
     build_images(args.compose_file)
     graph = discover(scenarios, args.compose_file, args.parallel)
+    Store(args.database).save_graph(graph)
     report = write_graph(graph, args.output / "graph")
     for edge in graph.edges:
         print(f"  {edge.caller} -> {edge.service}:{edge.port} [{edge_state(edge)}]")
     for edge in graph.untested():
         print(f"warning: no scenario tests {edge.caller} -> {edge.service}:{edge.port}")
     print(f"report: {report}")
+    return EXIT_OK
+
+
+def _serve(args: argparse.Namespace) -> int:
+    dashboard = Path("frontend/dist")
+    if not dashboard.is_dir():
+        print("note: no dashboard build found; run `npm run build` in frontend/", file=sys.stderr)
+    settings = Settings(
+        compose_file=args.compose_file,
+        scenarios_dir=args.scenarios,
+        triage_file=args.triage_file,
+        database=args.database,
+        dashboard_dir=dashboard,
+    )
+    print(f"FailFence dashboard: http://127.0.0.1:{args.port}")
+    uvicorn.run(create_app(settings), host="127.0.0.1", port=args.port, log_level="warning")
+    return EXIT_OK
+
+
+def _import(args: argparse.Namespace) -> int:
+    store = Store(args.database)
+    added = sum(store.save_experiment(experiment) for experiment in load_experiments(args.output))
+    print(f"Added {added} experiment(s) from {args.output}.")
     return EXIT_OK
 
 

@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+:root {
+  --page: #f3f5f6; --panel: #ffffff; --ink: #17212b; --muted: #56646f; --line: #d3dade;
+  --accent: #1d5fa8; --on-accent: #ffffff;
+  --open: #bd3017; --stale: #915800; --closed: #1a7350; --unsure: #64549a; --infra: #56646f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #10171d; --panel: #182129; --ink: #e3e9ed; --muted: #97a6b2; --line: #2c3943;
+    --accent: #78b6f4; --on-accent: #0d1a26;
+    --open: #ff8166; --stale: #efb24f; --closed: #55c393; --unsure: #b9a8ea; --infra: #97a6b2;
+  }
+}
+
+@theme inline {
+  --color-page: var(--page); --color-panel: var(--panel); --color-ink: var(--ink);
+  --color-muted: var(--muted); --color-line: var(--line);
+  --color-accent: var(--accent); --color-on-accent: var(--on-accent);
+  --color-open: var(--open); --color-stale: var(--stale); --color-closed: var(--closed);
+  --color-unsure: var(--unsure); --color-infra: var(--infra);
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  body { background: var(--page); color: var(--ink); font-size: 15px; line-height: 1.5; }
+  h1 { font-size: 1.5rem; line-height: 1.25; font-weight: 600; text-wrap: balance; }
+  h2 { font-size: 1.0625rem; font-weight: 600; }
+  a { color: var(--accent); }
+  a:hover { text-decoration: underline; }
+  button:not(:disabled), summary, select, label:has(input:not(:disabled)) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  th { text-align: left; font-weight: 600; }
+  input[type="checkbox"] { accent-color: var(--accent); width: 1rem; height: 1rem; }
+}
+
+@layer components {
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .button { border: 1px solid var(--line); border-radius: 5px; padding: 0.375rem 0.875rem;
+    background: var(--panel); font-weight: 600; }
+  .button:hover:not(:disabled) { border-color: var(--accent); }
+  .button:disabled { opacity: 0.55; }
+  .button-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .field { border: 1px solid var(--line); border-radius: 5px; padding: 0.375rem 0.625rem;
+    background: var(--page); color: var(--ink); }
+  .grid-table { width: 100%; border-collapse: collapse; }
+  .grid-table th, .grid-table td { padding: 0.5rem 0.75rem; border-top: 1px solid var(--line);
+    vertical-align: top; }
+  .grid-table thead th { border-top: 0; color: var(--muted); font-size: 0.875rem; }
+}

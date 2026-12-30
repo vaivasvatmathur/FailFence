@@ -9,11 +9,15 @@ then cannot come from a cached decision.
 
 import logging
 import secrets
+import threading
 import time
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 
 from failfence.environment import (
     PROJECT_PREFIX,
@@ -31,6 +35,22 @@ from failfence.triage import TriageLog
 
 logger = logging.getLogger(__name__)
 
+# Each stack uses two networks, and Docker's default address pools hold about 30, which other
+# projects on the machine need too.
+MAX_PARALLEL = 10
+
+
+class RunCancelled(Exception):
+    """The run was stopped on request before it finished."""
+
+
+@dataclass
+class RunMonitor:
+    """Lets a caller follow a run and stop it. Trials that already started still clean up."""
+
+    on_trial: Callable[[Trial], None] = lambda trial: None
+    cancelled: threading.Event = field(default_factory=threading.Event)
+
 
 def run_experiments(
     scenarios: list[Scenario],
@@ -38,38 +58,43 @@ def run_experiments(
     trials: int,
     parallel: int,
     triage: TriageLog,
-) -> list[Experiment]:
-    """Run `trials` warm and `trials` cold trials of every scenario."""
+    monitor: RunMonitor | None = None,
+) -> Iterator[Experiment]:
+    """Run `trials` warm and `trials` cold trials per scenario, yielding finished experiments."""
+    monitor = monitor or RunMonitor()
     docker_version = require_local_engine()
-    started_at = datetime.now(UTC)
+
+    def monitored_trial(*arguments: Any) -> Trial:
+        if monitor.cancelled.is_set():
+            raise RunCancelled
+        trial = run_trial(*arguments)
+        monitor.on_trial(trial)
+        return trial
+
     with ThreadPoolExecutor(max_workers=parallel) as pool:
         pending = []
         for scenario in scenarios:
             experiment_id = secrets.token_hex(4)
             futures = [
-                pool.submit(run_trial, scenario, compose_file, experiment_id, state, number)
+                pool.submit(monitored_trial, scenario, compose_file, experiment_id, state, number)
                 for state in CacheState
                 for number in range(1, trials + 1)
             ]
             pending.append((experiment_id, scenario, futures))
 
-        experiments = []
         for experiment_id, scenario, futures in pending:
             completed = [future.result() for future in futures]
             results = aggregate(scenario, completed)
-            experiments.append(
-                Experiment(
-                    experiment_id=experiment_id,
-                    started_at=started_at,
-                    tool_version=version("failfence"),
-                    docker_version=docker_version,
-                    scenario=scenario,
-                    trials=completed,
-                    results=results,
-                    findings=build_findings(scenario, completed, results, triage, date.today()),
-                )
+            yield Experiment(
+                experiment_id=experiment_id,
+                started_at=min(trial.started_at for trial in completed),
+                tool_version=version("failfence"),
+                docker_version=docker_version,
+                scenario=scenario,
+                trials=completed,
+                results=results,
+                findings=build_findings(scenario, completed, results, triage, date.today()),
             )
-    return experiments
 
 
 def run_trial(
@@ -83,7 +108,10 @@ def run_trial(
     started = time.perf_counter()
     # A new canary per trial means released data cannot come from an earlier run.
     trial = Trial(
-        trial_id=trial_id, cache_state=cache_state, canary=f"ffc-{secrets.token_hex(16)}"
+        trial_id=trial_id,
+        cache_state=cache_state,
+        started_at=datetime.now(UTC),
+        canary=f"ffc-{secrets.token_hex(16)}",
     )
     stack = TargetStack(
         compose_file,

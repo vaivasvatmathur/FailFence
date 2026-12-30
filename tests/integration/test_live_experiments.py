@@ -48,8 +48,8 @@ def images(compose_file: Path) -> None:
 def test_scenario_is_classified_correctly(images: None, compose_file, scenarios_dir, name):
     """One warm and one cold trial, for each of the two deterministic outage faults."""
     scenarios = load_scenarios(scenarios_dir / f"{name}.yaml", {"reject", "timeout"})
-    experiments = run_experiments(
-        scenarios, compose_file, trials=1, parallel=4, triage=TriageLog({})
+    experiments = list(
+        run_experiments(scenarios, compose_file, trials=1, parallel=4, triage=TriageLog({}))
     )
     assert len(experiments) == 2
     for experiment in experiments:

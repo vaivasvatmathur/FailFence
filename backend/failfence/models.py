@@ -3,7 +3,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 
 from failfence.scenario import Scenario
 
@@ -66,6 +66,20 @@ class Observation(BaseModel):
     # Data packets that came back from the dependency while the request was handled.
     dependency_replies: int = 0
 
+    @computed_field
+    @property
+    def access(self) -> Access:
+        """Decide whether protected data was released. The canary outranks the status code."""
+        if self.canary_present:
+            return Access.GRANTED
+        if self.status_code is None:
+            return Access.NO_RESPONSE
+        if self.status_code in (401, 403, 429):
+            return Access.DENIED
+        if self.status_code >= 500:
+            return Access.ERROR
+        return Access.UNKNOWN
+
 
 class ProbeOutcome(StrEnum):
     CONNECTED = "connected"
@@ -100,6 +114,7 @@ class TrialVerdict(BaseModel):
 class Trial(BaseModel):
     trial_id: str
     cache_state: CacheState
+    started_at: datetime = datetime.min
     canary: str
     # Service name -> image id, to prove that all trials tested the same build.
     images: dict[str, str] = {}

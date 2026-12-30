@@ -1,0 +1,147 @@
+"""The API serves stored evidence and refuses requests from anyone but the local user."""
+
+import importlib.util
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from test_oracle import trials_with
+
+from failfence.api import Settings, create_app
+from failfence.findings import build_findings
+from failfence.models import CacheState, Experiment
+from failfence.oracle import aggregate
+from failfence.scenario import load_scenarios
+from failfence.store import Store
+from failfence.triage import TriageLog
+
+ROOT = Path(__file__).parents[2]
+
+
+def make_experiment(scenarios_dir: Path, name: str, number: int, cold: str, warm: str):
+    scenario = load_scenarios(scenarios_dir / f"{name}.yaml")[number]
+    trials = trials_with(scenario, CacheState.COLD, cold)
+    trials += trials_with(scenario, CacheState.WARM, warm)
+    results = aggregate(scenario, trials)
+    started_at = datetime(2026, 1, 1 + number, tzinfo=UTC)
+    return Experiment(
+        experiment_id=f"{name}-{number}", started_at=started_at,
+        tool_version="test", docker_version="test", scenario=scenario, trials=trials,
+        results=results,
+        findings=build_findings(scenario, trials, results, TriageLog({}), started_at.date()),
+    )
+
+
+@pytest.fixture
+def settings(tmp_path: Path, scenarios_dir: Path) -> Settings:
+    settings = Settings(
+        compose_file=ROOT / "docker-compose.yml",
+        scenarios_dir=scenarios_dir,
+        triage_file=tmp_path / "triage.yaml",
+        database=tmp_path / "history.db",
+        dashboard_dir=tmp_path / "missing",
+    )
+    store = Store(settings.database)
+    # Fault 0 is `reject`, where the scenario's fault evidence from the helper is valid.
+    vulnerable = make_experiment(scenarios_dir, "auth-outage-fail-open", 0, "GG", "GG")
+    assert store.save_experiment(vulnerable)
+    assert not store.save_experiment(vulnerable)
+    later = {"experiment_id": "later", "started_at": datetime(2026, 2, 1, tzinfo=UTC)}
+    store.save_experiment(vulnerable.model_copy(update=later))
+    return settings
+
+
+@pytest.fixture
+def client(settings: Settings):
+    with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
+        yield client
+
+
+def test_experiments_are_listed_newest_first(client):
+    listed = client.get("/api/experiments").json()
+    assert [e["experiment_id"] for e in listed] == ["later", "auth-outage-fail-open-0"]
+    assert listed[0]["trials"] == {"warm": 2, "cold": 2}
+    assert listed[0]["results"][0]["classification"] == "confirmed_fail_open"
+
+
+def test_experiment_detail_and_report(client):
+    detail = client.get("/api/experiments/later").json()
+    assert len(detail["trials"]) == 4
+    report = client.get("/api/experiments/later/report")
+    assert "confirmed_fail_open" in report.text
+    assert "scenarios/auth-outage-fail-open.yaml" in report.text
+    assert client.get("/api/experiments/nope").status_code == 404
+
+
+def test_findings_group_experiments_and_follow_triage(client, settings):
+    [entry] = client.get("/api/findings").json()
+    assert entry["is_open"] and entry["finding"]["triage"] == "needs_triage"
+    assert [e["experiment_id"] for e in entry["experiments"]][0] == "later"
+
+    url = f"/api/findings/{entry['finding']['fingerprint']}/triage"
+    decision = {"decision": "accepted_risk", "reason": "short outage", "reviewer": "sec"}
+    missing_expiry = client.post(url, json=decision)
+    assert missing_expiry.status_code == 422 and "expiry" in missing_expiry.json()["detail"]
+    assert client.post(url, json=decision | {"reason": ""}).status_code == 422
+    assert not settings.triage_file.exists()
+
+    updated = client.post(url, json=decision | {"expires_on": "2999-01-01"}).json()
+    assert not updated["is_open"] and updated["finding"]["triage"] == "accepted_risk"
+    # The decision also shows on the experiments that were stored before it.
+    [finding] = client.get("/api/experiments/later").json()["findings"]
+    assert finding["triage"] == "accepted_risk"
+    assert client.post("/api/findings/nope/triage", json=decision).status_code == 404
+
+
+def test_scenarios_are_listed(client, scenarios_dir):
+    listed = client.get("/api/scenarios").json()
+    assert {s["id"] for s in listed} == {path.stem for path in scenarios_dir.glob("*.yaml")}
+
+
+def test_graph_is_empty_before_discovery(client):
+    assert client.get("/api/graph").json() is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"scenarios": ["../../etc/passwd"]},
+        {"scenarios": []},
+        {"faults": ["meteor"]},
+        {"scenarios": ["auth-cache-evicted"], "faults": ["latency"]},
+        {"parallel": 11},
+        {"trials": 0},
+    ],
+)
+def test_invalid_runs_are_refused(client, change):
+    request = {"scenarios": ["auth-outage-fail-open"], "faults": ["reject"]} | change
+    assert client.post("/api/runs", json=request).status_code == 422
+    assert client.get("/api/jobs").json() == []
+
+
+def test_other_websites_cannot_use_the_api(client):
+    run = {"scenarios": ["auth-outage-fail-open"], "faults": ["reject"]}
+    foreign = {"Origin": "https://evil.example"}
+    assert client.post("/api/runs", json=run, headers=foreign).status_code == 403
+    assert client.post("/api/graph/discover", headers=foreign).status_code == 403
+    assert client.post("/api/graph/discover", headers={"Origin": "null"}).status_code == 403
+    # DNS rebinding: the browser reaches this server under the attacker's host name.
+    assert client.get("/api/findings", headers={"Host": "evil.example"}).status_code == 400
+    assert client.get("/api/jobs").json() == []
+
+
+def test_local_origins_are_accepted(client):
+    for origin in ("http://127.0.0.1:8700", "http://localhost:5173"):
+        response = client.post("/api/jobs/nope/cancel", headers={"Origin": origin})
+        assert response.status_code == 404
+
+
+def test_the_dashboard_types_match_the_api():
+    path = ROOT / "scripts" / "export_openapi.py"
+    spec = importlib.util.spec_from_file_location("export_openapi", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    current = module.OUTPUT.read_text(encoding="utf-8")
+    assert module.describe_api() == current, "run scripts/export_openapi.py and `npm run types`"

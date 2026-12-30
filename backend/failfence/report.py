@@ -7,7 +7,6 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from failfence.models import Experiment, Finding
-from failfence.oracle import judge_access
 from failfence.scenario import describe_fault
 
 logger = logging.getLogger(__name__)
@@ -64,7 +63,7 @@ def render_markdown(experiment: Experiment, scenario_path: Path) -> str:
     for trial in experiment.trials:
         lines += [
             f"| {trial.trial_id} | {o.phase} | {o.spec_id} | {o.status_code or '-'} "
-            f"| {judge_access(o)} | {'yes' if o.canary_present else 'no'} "
+            f"| {o.access} | {'yes' if o.canary_present else 'no'} "
             f"| {o.dependency_packets} | {o.dependency_replies} | {o.elapsed_ms} |"
             for o in trial.observations
         ]

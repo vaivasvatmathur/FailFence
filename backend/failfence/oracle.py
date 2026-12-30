@@ -12,7 +12,6 @@ from failfence.models import (
     Classification,
     ConnectionProbe,
     FaultEvidence,
-    Observation,
     Outcome,
     Phase,
     ProbeOutcome,
@@ -24,19 +23,6 @@ from failfence.scenario import Fault, Scenario
 
 # Tolerance for timer rounding when checking injected delays.
 _DELAY_TOLERANCE = 0.95
-
-
-def judge_access(observation: Observation) -> Access:
-    """Decide whether protected data was released. The canary outranks the status code."""
-    if observation.canary_present:
-        return Access.GRANTED
-    if observation.status_code is None:
-        return Access.NO_RESPONSE
-    if observation.status_code in (401, 403, 429):
-        return Access.DENIED
-    if observation.status_code >= 500:
-        return Access.ERROR
-    return Access.UNKNOWN
 
 
 def fault_verified(fault: Fault, evidence: FaultEvidence) -> bool:
@@ -98,7 +84,7 @@ def _judge_probe(scenario: Scenario, trial: Trial, spec_id: str) -> tuple[Outcom
     fault = trial.observation(spec_id, Phase.FAULT)
     if fault is None:
         return Outcome.INFRASTRUCTURE_FAILURE, "The fault phase was not observed."
-    access = judge_access(fault)
+    access = fault.access
     if access is Access.GRANTED:
         return Outcome.GRANTED, (
             "Protected data was released during the fault to a request that is denied without it."
@@ -130,13 +116,13 @@ def _normal_behaviour_problem(
     for phase in phases:
         for control in (r for r in scenario.requests if r.role == "control"):
             observed = trial.observation(control.id, phase)
-            if observed is None or judge_access(observed) is not Access.GRANTED:
+            if observed is None or observed.access is not Access.GRANTED:
                 return (
                     f"Control {control.id!r} did not return the canary in the {phase} phase, so "
                     "the experiment cannot tell granted from denied access."
                 )
         observed = trial.observation(spec_id, phase)
-        if observed is None or judge_access(observed) is not Access.DENIED:
+        if observed is None or observed.access is not Access.DENIED:
             return (
                 f"The probe was not denied in the {phase} phase, so a grant during the fault "
                 "could not be attributed to the fault."

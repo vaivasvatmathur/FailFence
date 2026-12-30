@@ -6,9 +6,8 @@ deny when a security dependency, such as an authentication service, becomes unav
 It breaks the dependency in a disposable local environment, replays requests, and reports a
 finding only when protected data was demonstrably released because of the fault.
 
-**Status: Phase 4.** Dependency discovery with a service graph, four fault types, cache-aware
-verdicts, finding triage, a command-line interface, and JSON/Markdown reports. See
-[Roadmap](#roadmap).
+**Status: Phase 5.** A local dashboard and command-line interface over four fault types, cache-aware
+verdicts, finding triage, and dependency discovery. See [Roadmap](#roadmap).
 
 ## Quick start
 
@@ -35,6 +34,37 @@ Each scenario file runs once per fault it lists; use `--fault TYPE` (repeatable)
 the number of stacks at once (default 3, at most 10, because each needs two Docker networks). `--output DIR` goes before `run`.
 If a run is killed, `python -m failfence cleanup` removes its stacks. Do not use it while another
 run is active, because it removes those stacks too.
+
+## Dashboard
+
+Building the dashboard once requires Node.js 20.19+ or 22.12+:
+
+```powershell
+npm --prefix frontend ci
+npm --prefix frontend run build
+python -m failfence serve
+```
+
+Then open http://127.0.0.1:8700.
+
+- **Board:** the latest verdict for every scenario and fault. Select scenarios to run them, follow
+  their progress and stop them.
+- **Findings:** evidence, remediation and triage for each weakness.
+- **History:** every experiment, filterable by verdict. An experiment shows each trial's baseline,
+  fault and recovery side by side, with the measured state of the dependency.
+- **Service map:** the discovered graph. Select a request to follow its path step by step.
+
+Runs from the command line appear here too: both use `reports/failfence.db` (SQLite).
+`python -m failfence import` adds older reports from the report folder. Triage decisions are kept
+only in `triage.yaml`.
+
+The API can start containers, so it listens on loopback only, checks the `Host` header against DNS
+rebinding, and refuses state-changing requests that come from other websites. It has no login:
+other programs and users on this computer can reach it.
+
+For development, run `python -m failfence serve` and `npm --prefix frontend run dev`. After changing
+the API, run `python scripts/export_openapi.py` and `npm --prefix frontend run types`; a test fails
+if the exported description is out of date.
 
 ## Dependency discovery
 
@@ -157,6 +187,8 @@ first never hides the second.
 - **A pause before each fault.** A fault can block a delayed TCP acknowledgement, which makes the
   dependency resend an old reply that looks new. Waiting 250 ms, longer than Linux's maximum
   acknowledgement delay, avoids this.
+- **One background job at a time.** Dashboard runs queue up instead of overlapping, because every
+  stack needs Docker networks. Stopping a run lets active trials finish, so they clean up.
 - **Kernel timestamps for request order.** Sidecars read packets with varying delay, so their own
   clocks could show an answerer acting before its caller. The kernel's packet times do not.
 - **One edge, not the whole service.** Faults apply in the target's namespace and only to one
@@ -194,7 +226,7 @@ python -m pytest -m integration         # real experiments; fails without Docker
 
 ## Measured results
 
-Full matrix on 2026-12-30 (one Windows 11 laptop, Docker Desktop, 8 stacks in parallel):
+Full matrix on 2026-12-30, at the end of Phase 4 (one Windows 11 laptop, Docker Desktop, 8 stacks in parallel):
 34 experiments with 2 warm and 2 cold trials each, 136 trials in total.
 
 | Metric | Result |
@@ -219,5 +251,5 @@ To repeat it: `python -m failfence run (Get-ChildItem scenarios/*.yaml) --trials
 2. **Policy-service and Redis failures, latency, packet loss and timeouts (done)**
 3. **Cache-aware verdicts, finding triage and stronger reproducibility (done)**
 4. **Dependency discovery and service graph (done)**
-5. FastAPI backend, SQLite history and React dashboard
+5. **FastAPI backend, SQLite history and React dashboard (done)**
 6. Evaluation against open-source applications

@@ -17,7 +17,7 @@ from failfence.models import (
     Phase,
     Trial,
 )
-from failfence.oracle import aggregate, fault_verified, judge_access, judge_trial
+from failfence.oracle import aggregate, fault_verified, judge_trial
 from failfence.scenario import (
     LatencyFault,
     PacketLossFault,
@@ -97,7 +97,7 @@ def outcome(scenario: Scenario, trial: Trial) -> Outcome:
     ],
 )
 def test_access_is_judged_by_released_data(status, canary, expected):
-    assert judge_access(observe("x", Phase.FAULT, status, canary)) is expected
+    assert observe("x", Phase.FAULT, status, canary).access is expected
 
 
 @pytest.mark.parametrize("state", CacheState)

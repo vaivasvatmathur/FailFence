@@ -12,7 +12,6 @@ from failfence.models import (
     ProbeResult,
     Trial,
 )
-from failfence.oracle import judge_access
 from failfence.scenario import Scenario, describe_fault
 from failfence.triage import TriageLog, triage_status
 
@@ -105,7 +104,7 @@ def _describe(trial: Trial, spec_id: str, phase: Phase) -> str | None:
         return None
     canary = "present" if observation.canary_present else "absent"
     return (
-        f"HTTP {observation.status_code}, access {judge_access(observation)}, canary {canary}, "
+        f"HTTP {observation.status_code}, access {observation.access}, canary {canary}, "
         f"{observation.dependency_packets} packets sent to dependency, "
         f"{observation.dependency_replies} replies"
     )

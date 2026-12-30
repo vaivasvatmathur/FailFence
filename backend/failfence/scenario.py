@@ -151,9 +151,13 @@ class Scenario(_Common):
         return self.dependency.caller or self.target.service
 
 
+def load_scenario_file(path: Path) -> ScenarioFile:
+    return ScenarioFile.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
 def load_scenarios(path: Path, fault_types: set[str] | None = None) -> list[Scenario]:
     """Load a file as one scenario per fault, optionally keeping only some fault types."""
-    source = ScenarioFile.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    source = load_scenario_file(path)
     shared = {name: getattr(source, name) for name in _Common.model_fields if name != "id"}
     return [
         Scenario(
