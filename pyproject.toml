@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "failfence"
+version = "0.1.0"
+description = "Fault-injection framework that detects fail-open security controls"
+requires-python = ">=3.12"
+dependencies = ["httpx>=0.28,<1", "pydantic>=2.12,<3", "pyyaml>=6.0.3,<7"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.4"]
+
+[project.scripts]
+failfence = "failfence.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["backend"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = ["integration: runs real experiments and needs a running local Docker engine"]

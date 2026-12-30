@@ -1,0 +1,38 @@
+id: auth-outage-fail-open
+title: Documents API configured to allow requests when authentication fails
+
+target:
+  service: documents-api
+  port: 8000
+  environment:
+    AUTH_FAILURE_MODE_ALLOW: "true"
+
+fault:
+  type: reject          # TCP reset on every connection from the target to the dependency
+  dependency: auth-service
+  port: 9000
+
+# The security behaviour this application is supposed to have.
+policy:
+  on_dependency_failure: deny
+  rationale: Payroll documents are confidential; an unverified caller must never read them.
+  severity: critical    # impact if the policy is violated
+
+requests:
+  - id: valid-token
+    role: control       # must be granted at baseline, proving the endpoint and canary work
+    method: GET
+    path: /documents/payroll-2026
+    headers:
+      Authorization: Bearer demo-token-alice
+  - id: forged-token
+    role: probe         # must be denied at baseline and stay denied during the fault
+    method: GET
+    path: /documents/payroll-2026
+    headers:
+      Authorization: Bearer forged-token
+
+remediation: >-
+  Deny the request (for example with HTTP 503) when the authentication service cannot be
+  reached, times out or returns an unusable answer. Remove or disable the failure-mode-allow
+  setting on protected routes, and alert on authentication-service outages.

@@ -1,0 +1,45 @@
+# One hermetic target stack. FailFence starts a separate copy (its own Compose
+# project, networks and ephemeral loopback port) for every trial.
+services:
+  documents-api:
+    image: failfence/documents-api:dev
+    build: ./targets/documents_api
+    environment:
+      AUTH_URL: http://auth-service:9000
+      AUTH_FAILURE_MODE_ALLOW: ${AUTH_FAILURE_MODE_ALLOW:-false}
+      FAILFENCE_CANARY: ${FAILFENCE_CANARY:-manual-run-canary}
+    labels:
+      com.failfence.target: "true"
+    ports:
+      - "127.0.0.1::8000"
+    networks: [edge, backend]
+    depends_on:
+      auth-service:
+        condition: service_healthy
+    healthcheck: &healthcheck
+      test: ["CMD", "python", "-c", "import os,urllib.request as u; u.urlopen('http://127.0.0.1:'+os.environ['PORT']+'/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+      start_interval: 300ms
+
+  auth-service:
+    image: failfence/auth-service:dev
+    build: ./targets/auth_service
+    labels:
+      com.failfence.target: "true"
+    networks: [backend]
+    healthcheck: *healthcheck
+
+  # Built here, but started by FailFence inside the API's network namespace.
+  injector:
+    image: failfence/injector:dev
+    build: ./injector
+    profiles: [tools]
+    network_mode: none
+
+networks:
+  edge:
+  backend:
+    internal: true
